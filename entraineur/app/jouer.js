@@ -100,6 +100,8 @@ function brancherJouer() {
   r.addEventListener('input', () => { J.eloManuel = true; majElo(+r.value); });
   $('#jouer-pendule').value = S.d.reglages.botPendule || '';
   $('#jouer-pendule').addEventListener('change', () => { S.d.reglages.botPendule = $('#jouer-pendule').value; sauver(); });
+  $('#jouer-abandon-bot').checked = S.d.reglages.botAbandonne !== false;
+  $('#jouer-abandon-bot').addEventListener('change', () => { S.d.reglages.botAbandonne = $('#jouer-abandon-bot').checked; sauver(); });
   $('#jouer-go').addEventListener('click', lancerPartie);
   if ($('#jouer-adversaire')) $('#jouer-adversaire').addEventListener('change', () => { choisirAdversaire(); majElo(J.elo); });
   $('#jeu-tourner').addEventListener('click', () => {
@@ -236,7 +238,7 @@ function suggestionsOuvertures() {
 
 /* ------------------------------------------------------------- la liste */
 const RAISONS = () => ({
-  mat: tx('mat'), abandon: tx('abandon'), temps: tx('au temps'), pat: tx('pat'),
+  mat: tx('mat'), abandon: tx('abandon'), abandon_bot: tx('abandon du bot'), temps: tx('au temps'), pat: tx('pat'),
   repetition: tx('répétition'), materiel: tx('matériel insuffisant'), cinquante: tx('règle des 50 coups'),
 });
 function nomTheme(p) {
@@ -322,6 +324,7 @@ function lancerPartie(opts) {
     elo: opts.elo || J.elo, entree, ligne: themeOk ? r.ligne : null, rep, libre: !themeOk,
     motifs, finales, occasions: [], occasionEnCours: null, dernierCadeau: -99,
     niveauxAvant: Object.fromEntries([...motifs].map(m => [m, niveauDe(m)])),
+    abandonPermis: S.d.reglages.botAbandonne !== false,
     pendule: pd, temps: { w: (pd ? pd.base : BASE_SANS_PENDULE) * 1000, b: (pd ? pd.base : BASE_SANS_PENDULE) * 1000 },
     depuis: Date.now(), durees: [], indices: 0, sortie: null, fin: null, sortieMsg: null,
   });
@@ -401,7 +404,7 @@ async function jouerBot() {
   const jeton = J.jeton, fen = J.jeu.fen(), ply = J.jeu.history().length, t0 = Date.now();
   J.botPense = true; majEtat();
   const livre = livreIci();
-  let uci = null;
+  let uci = null, meilleurCp = null;
   try {
     if (livre.length) {
       uci = Bot.tirer(livre, a => a.poids, Math.random).u;
@@ -414,16 +417,29 @@ async function jouerBot() {
       if (jeton !== J.jeton) return;
       J.nbLignes = lignes.length;
       const h = J.jeu.history({ verbose: true });
-      verifierOccasion(Math.max(...lignes.map(l => l.cp)));
+      meilleurCp = Math.max(...lignes.map(l => l.cp));
+      verifierOccasion(meilleurCp);
       const ch = choisirCoupBot(lignes, fen, ply, h.length ? h[h.length - 1] : null);
       uci = ch && ch.uci;
     }
   } catch (e) { console.warn('bot', e); }
   if (jeton !== J.jeton || !J.enCours) return;
   if (!uci) { const ls = J.jeu.moves({ verbose: true }); if (!ls.length) return; uci = uciDe(ls[0]); }
-  const attente = Bot.tempsReflexion(J.pendule, J.temps[J.jeu.turn()], ply, !livre.length) - (Date.now() - t0);
+  const ctx = contexteTemps(uci, meilleurCp);
+  const attente = Bot.tempsReflexion(J.pendule, J.temps[J.jeu.turn()], ply, !livre.length, Math.random, ctx) - (Date.now() - t0);
   if (attente > 0) await new Promise(r => setTimeout(r, attente));
   if (jeton !== J.jeton || !J.enCours) return;
+  /* Abandon à la façon d'un humain : jamais sur un coup du livre (pas de
+     score), jamais en finale travaillée (on la joue jusqu'au bout) ni trop
+     tôt, ni quand ta pendule va tomber (un humain attendrait). Il réfléchit
+     d'abord comme pour un coup, puis rend les armes. */
+  const tuTombes = J.pendule && J.temps[J.camp] < 30000;
+  if (meilleurCp !== null && J.abandonPermis && !J.finales && ply >= 16 && !tuTombes
+    && Math.random() < Bot.probaAbandon(meilleurCp, J.elo)) {
+    J.botPense = false;
+    terminer({ gagnant: J.camp, raison: 'abandon_bot' });
+    return;
+  }
   let mv; try { mv = J.jeu.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); } catch (e) { mv = null; }
   J.botPense = false;
   if (!mv) return;
@@ -433,6 +449,24 @@ async function jouerBot() {
   J.plateau.animerVers(J.jeu.fen(), mv);
   if (!finSiBesoin()) J.plateau.onCoup = coupHumainPlateau;
   majEcran();
+}
+/* La situation du coup choisi, pour le temps de réflexion (voir
+   Bot.tempsReflexion) : reprise, prise, échec, roque, nombre de coups. */
+function contexteTemps(uci, evalCp) {
+  const ls = J.jeu.moves({ verbose: true });
+  const mv = ls.find(m => m.from + m.to + (m.promotion || '') === uci);
+  const h = J.jeu.history({ verbose: true });
+  const dernier = h.length ? h[h.length - 1] : null;
+  const prend = !!(mv && mv.captured);
+  return {
+    reprise: prend && !!(dernier && dernier.captured && dernier.to === mv.to),
+    prise: prend,
+    enEchec: J.jeu.isCheck(),
+    echec: !!(mv && /[+#]/.test(mv.san)),
+    roque: !!(mv && (mv.flags.includes('k') || mv.flags.includes('q'))),
+    legaux: ls.length,
+    evalCp,
+  };
 }
 /* Le coup du bot hors du livre : de temps en temps une occasion tactique,
    sinon un coup de son niveau. */
@@ -580,7 +614,7 @@ function terminer({ gagnant, raison }) {
   $('#jeu-abandon').hidden = true; $('#jeu-indice').disabled = true;
   const titre = score === 1 ? tx('Tu as gagné') : score === .5 ? tx('Partie nulle') : tx('Tu as perdu');
   const comment = {
-    mat: score === 1 ? tx('par mat.') : tx('le bot t’a maté.'), abandon: tx('tu as abandonné.'),
+    mat: score === 1 ? tx('par mat.') : tx('le bot t’a maté.'), abandon: tx('tu as abandonné.'), abandon_bot: tx('le bot a abandonné.'),
     temps: gagnant === null ? tx('au temps, mais sans matériel pour mater.') : (score === 1 ? tx('le bot est tombé au temps.') : tx('ta pendule est tombée.')),
     pat: tx('par pat.'), repetition: tx('par triple répétition.'), materiel: tx('plus assez de matériel pour mater.'),
     cinquante: tx('par la règle des 50 coups.'),

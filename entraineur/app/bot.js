@@ -1102,23 +1102,62 @@
   }
 
   /* ------------------------------------------------------------ la pendule
-     Temps de réflexion d'un joueur humain : en partie de 10 min, 8,3 s par
-     coup en moyenne et 5,5 s la moitié du temps (mêmes parties). Une loi
-     log-normale reproduit ces deux chiffres. */
-  function tempsReflexion(pendule, reste, ply, horsLivre, alea) {
+     Temps de réflexion d'un joueur humain. Les coefficients viennent d'une
+     régression log-linéaire ajustée sur 23 090 coups de parties de 10 min
+     entre joueurs de 200 à 500 Elo : le temps dépend beaucoup de la
+     situation (médianes : reprise 2,5 s ; coup tranquille au milieu de
+     partie 7 à 9 s ; après le 40e coup 2,4 s ; premier coup 1,5 s). */
+  const TEMPS = {
+    base: 1.646,
+    /* effet de la phase : [ply strictement inférieur à, effet] */
+    phases: [[2, -1.623], [6, -0.988], [12, -0.439], [20, -0.169], [40, 0], [60, -0.122],
+      [80, -0.492], [120, -0.955], [Infinity, -1.367]],
+    reprise: -0.952, prise: -0.382, enEchec: 0.288, echec: -0.123, roque: -0.352,
+    legaux: 0.738,            // × min(coups légaux, 60) / 40
+    /* part du temps de base qui reste : [part strictement inférieure à, effet] */
+    reste: [[0.1, -0.122], [0.2, 0.322], [0.5, 0.256], [Infinity, 0]],
+    decide: -0.204,           // |évaluation| ≥ 600 cp
+    bruit: 0.804,             // écart-type du terme aléatoire
+    livre: 0.6,               // coup du livre : moins de réflexion
+  };
+  function tempsReflexion(pendule, reste, ply, horsLivre, alea, ctx) {
     alea = alea || Math.random;
     if (!pendule) return 600 + alea() * 1200;
-    const moyenne = (pendule.base + 40 * (pendule.inc || 0)) / 72 * 1000;
+    const c = ctx || {};
     const g = Math.sqrt(-2 * Math.log(Math.max(1e-9, alea()))) * Math.cos(2 * Math.PI * alea());
-    let t = moyenne * Math.exp(0.9 * g - 0.405);
-    if (!horsLivre) t *= 0.35;
-    if (ply < 2) t = Math.min(t, 2500);
-    return Math.max(700, Math.min(t, reste / 10));
+    let l = TEMPS.base + TEMPS.phases.find(p => ply < p[0])[1];
+    if (c.reprise) l += TEMPS.reprise;
+    else if (c.prise) l += TEMPS.prise;
+    if (c.enEchec) l += TEMPS.enEchec;
+    if (c.echec) l += TEMPS.echec;
+    if (c.roque) l += TEMPS.roque;
+    l += TEMPS.legaux * Math.min(c.legaux === undefined ? 30 : c.legaux, 60) / 40;
+    l += TEMPS.reste.find(p => reste / (pendule.base * 1000) < p[0])[1];
+    if (c.evalCp !== undefined && c.evalCp !== null && Math.abs(c.evalCp) >= 600) l += TEMPS.decide;
+    l += TEMPS.bruit * g;
+    /* les mesures sont en 10 min : on met à l'échelle de la cadence jouée */
+    let t = Math.exp(l) * 1000 * (pendule.base + 40 * (pendule.inc || 0)) / 600;
+    if (!horsLivre) t *= TEMPS.livre;
+    return Math.max(500, Math.min(t, reste / 10));
+  }
+
+  /* Un humain abandonne parfois. Mesuré sur 476 parties entre 200 et 500 Elo
+     (62 % finissent par un abandon) : à chacun de leurs tours, les joueurs
+     abandonnent 0,6 % du temps entre −1 et −3 points d'évaluation, 1,4 %
+     entre −3 et −5, environ 3 % en dessous de −5 et 4,8 % quand un mat forcé
+     contre eux est annoncé (≤ −9000 cp). On ne garde pas les abandons « de
+     mauvaise humeur » en position jouable (> −300 cp) : le bot ne lâche pas
+     tant que la partie se défend. Le facteur d'Elo est une extrapolation :
+     la mesure s'arrête à 500 Elo, on suppose que les joueurs plus forts
+     abandonnent plus vite (jusqu'à trois fois plus, plafonné). */
+  function probaAbandon(evalCp, elo) {
+    const p = evalCp > -300 ? 0 : evalCp > -500 ? 0.014 : evalCp > -9000 ? 0.03 : 0.048;
+    return p * Math.min(3, Math.max(1, (elo || 400) / 400));
   }
 
   racine.Bot = {
     LIVRE, normaliser, comprendre, arbre, cleDe, lignesDe, positionsDef, varianteSuivie, tirer,
-    cible, phaseDe, CALIB, choisir, attrait, tempsReflexion, REF, PENTE,
+    cible, phaseDe, CALIB, choisir, attrait, tempsReflexion, probaAbandon, REF, PENTE,
     THEMES, motifsDuCoup, occasions, choisirOccasion, majNiveau,
     TRAITS, traitsPosition, entrainer, mesurer, valider, probasRegle, choisirPerso, softmax, produit,
     entrainerReseau, scoresReseau, probasModele, nbEntrees,
