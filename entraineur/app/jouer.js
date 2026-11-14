@@ -141,7 +141,7 @@ function adversaireChoisi() {
   return v !== 'standard' && typeof botPerso === 'function' && botPerso() ? v : 'standard';
 }
 const NOMS_ADVERSAIRES = () => ({ perso: tx('ton bot personnalisé'), coriace: tx('ton bot coriace') });
-/* Ce que voit le bot personnalisé : la force réglée et sa pendule. */
+/* Ce que voit le bot : la force réglée et sa pendule. */
 function contextePerso() {
   return { elo: J.elo, reste: J.pendule ? J.temps[J.jeu.turn()] / 1000 : null };
 }
@@ -404,9 +404,13 @@ async function jouerBot() {
   const jeton = J.jeton, fen = J.jeu.fen(), ply = J.jeu.history().length, t0 = Date.now();
   J.botPense = true; majEtat();
   const livre = livreIci();
+  /* Le livre : toujours dans un thème d'ouverture et pour le bot personnalisé
+     (ce sont les coups de tes adversaires). En partie libre, le bot standard
+     quitte la théorie comme un joueur de son niveau (Bot.suitLivre). */
+  const duLivre = livre.length > 0 && (!J.libre || !!J.perso || Math.random() < Bot.suitLivre(J.elo));
   let uci = null, meilleurCp = null;
   try {
-    if (livre.length) {
+    if (duLivre) {
       uci = Bot.tirer(livre, a => a.poids, Math.random).u;
     } else {
       await J.moteur.pret();
@@ -417,8 +421,9 @@ async function jouerBot() {
       if (jeton !== J.jeton) return;
       J.nbLignes = lignes.length;
       const h = J.jeu.history({ verbose: true });
-      meilleurCp = Math.max(...lignes.map(l => l.cp));
-      verifierOccasion(meilleurCp);
+      /* aucune ligne (moteur interrompu) : ni occasion vérifiée, ni abandon */
+      meilleurCp = lignes.length ? Math.max(...lignes.map(l => l.cp)) : null;
+      if (meilleurCp !== null) verifierOccasion(meilleurCp);
       const ch = choisirCoupBot(lignes, fen, ply, h.length ? h[h.length - 1] : null);
       uci = ch && ch.uci;
     }
@@ -426,7 +431,7 @@ async function jouerBot() {
   if (jeton !== J.jeton || !J.enCours) return;
   if (!uci) { const ls = J.jeu.moves({ verbose: true }); if (!ls.length) return; uci = uciDe(ls[0]); }
   const ctx = contexteTemps(uci, meilleurCp);
-  const attente = Bot.tempsReflexion(J.pendule, J.temps[J.jeu.turn()], ply, !livre.length, Math.random, ctx) - (Date.now() - t0);
+  const attente = Bot.tempsReflexion(J.pendule, J.temps[J.jeu.turn()], ply, !duLivre, Math.random, ctx) - (Date.now() - t0);
   if (attente > 0) await new Promise(r => setTimeout(r, attente));
   if (jeton !== J.jeton || !J.enCours) return;
   /* Abandon à la façon d'un humain : jamais sur un coup du livre (pas de
@@ -485,7 +490,7 @@ function choisirCoupBot(lignes, fen, ply, prec) {
   const reglage = J.finales ? { simplifier: true, avantFinale: !estFinale(J.jeu) } : null;
   if (J.perso && typeof Bot.choisirPerso === 'function')
     return Bot.choisirPerso(lignes, fen, prec, ply, J.perso, contextePerso(), Math.random, reglage);
-  return Bot.choisir(lignes, fen, J.elo, ply, prec, Math.random, reglage);
+  return Bot.choisir(lignes, fen, J.elo, ply, prec, Math.random, reglage, { reste: contextePerso().reste });
 }
 function attenteCadeau() {
   return [...J.motifs].every(m => niveauDe(m) >= 2.5) ? ATTENTE_MAITRISE : ATTENTE_CADEAU;

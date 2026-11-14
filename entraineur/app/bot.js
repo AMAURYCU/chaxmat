@@ -478,33 +478,21 @@
      points d'écart) : `g` les coups qui perdent 3 points ou plus (gaffes),
      `e` de 1 à 3 points (erreurs), `i` de 0,5 à 1 (imprécisions). À 426 Elo
      de moyenne : 7,1 %, 13,2 % et 12,5 % des coups ; à 262 : 9,6 %, 17 % et
-     13,7 %. Au-delà de 500, c'est une extrapolation. */
+     13,7 %. Au-delà de 500, c'est une extrapolation. Ces pentes règlent
+     le niveau du bot standard (ajustementElo) et l'Elo estimé d'après les
+     gaffes (jouer.js). */
   const REF = { elo: 426, g: 0.0706, e: 0.132, i: 0.125 };
   const PENTE = { g: 560, e: 650, i: 1800 };
   function cible(elo) {
     const d = Math.max(100, Math.min(2400, elo)) - REF.elo;
     return { g: REF.g * Math.exp(-d / PENTE.g), e: REF.e * Math.exp(-d / PENTE.e), i: REF.i * Math.exp(-d / PENTE.i) };
   }
-  /* Les mêmes joueurs se trompent peu dans les douze premiers demi-coups,
-     et beaucoup plus ensuite. */
-  const PHASES = [
-    { jusqua: 12, g: 0.23, e: 0.53, i: 1.01 },
-    { jusqua: 20, g: 1.11, e: 1.22, i: 1.11 },
-    { jusqua: 60, g: 1.44, e: 1.26, i: 0.97 },
-    { jusqua: Infinity, g: 1.37, e: 0.90, i: 0.89 },
-  ];
-  const phaseDe = (ply) => PHASES.find(p => ply < p.jusqua);
-  /* Réglage du tirage. Calibré par simulation : des parties bot contre bot,
-     analysées exactement comme les parties importées (Stockfish, 150 000
-     nœuds par position), jusqu'à retrouver les proportions ci-dessus phase
-     par phase. Un coup tiré « erreur » est parfois mesuré « gaffe », et un
-     coup « normal » parfois « erreur » : d'où des coefficients différents de 1. */
-  const CALIB = { kg: 0.92, ke: 1.15, t0: 34, tPente: 900 };
-
   const borne = (cp) => Math.max(-1500, Math.min(1500, cp));
-  /* L'attrait d'un coup pour un joueur humain : on prend volontiers, on
-     reprend, on fait échec, on roque ; on bouge peu le roi en milieu de
-     partie, et la dame tôt moins qu'un cavalier. */
+  /* L'attrait d'un coup pour un joueur humain, à gros traits : on prend
+     volontiers, on reprend, on fait échec, on roque ; on bouge peu le roi en
+     milieu de partie, et la dame tôt moins qu'un cavalier. Sert à choisir le
+     coup-cadeau des occasions tactiques ; le choix ordinaire des coups passe
+     par le modèle appris (voir « le bot standard »). */
   function attrait(m, prec, ply) {
     let w = 1;
     if (m.captured) w *= 2.2;
@@ -515,50 +503,6 @@
     if (m.piece === 'q' && ply < 14) w *= 0.6;
     if (m.promotion && m.promotion !== 'q') w *= 0.03;
     return w;
-  }
-
-  /* Le choix du bot. `lignes` : tous les coups de la position avec leur
-     score (Moteur.multi, du point de vue du trait). On tire d'abord la sorte
-     de coup (gaffe, erreur, ou coup normal) avec les proportions du niveau,
-     puis le coup lui-même parmi ceux de cette sorte, les plus naturels ayant
-     plus de chances. Renvoie { uci, sorte, perte }. */
-  function choisir(lignes, fen, elo, ply, prec, alea, reglage) {
-    alea = alea || Math.random;
-    const R = Object.assign({}, CALIB, reglage || {});
-    const jeu = new Echecs(fen);
-    const legaux = new Map(jeu.moves({ verbose: true }).map(m => [m.from + m.to + (m.promotion || ''), m]));
-    const cs = lignes.filter(l => legaux.has(l.uci));
-    if (!cs.length) { const m = [...legaux.values()][0]; return m ? { uci: m.from + m.to + (m.promotion || ''), sorte: 'seul', perte: 0 } : null; }
-    if (cs.length === 1) return { uci: cs[0].uci, sorte: 'seul', perte: 0 };
-    const meilleur = Math.max(...cs.map(l => l.cp));
-    const coups = cs.map(l => ({ uci: l.uci, m: legaux.get(l.uci), perte: Math.max(0, borne(meilleur) - borne(l.cp)) }));
-    for (const c of coups) c.attrait = attrait(c.m, prec, ply);
-    /* thème « finales » : le bot échange volontiers (une prise que l'adversaire
-       reprend aussitôt), surtout les dames, et se trompe moins avant d'y être,
-       pour que la partie arrive jusqu'à la finale */
-    if (R.simplifier) {
-      const pv = new Map(cs.map(l => [l.uci, l.pv || []]));
-      for (const c of coups) {
-        const suite = pv.get(c.uci);
-        if (c.m.captured && suite[1] && suite[1].slice(2, 4) === c.m.to) c.attrait *= (c.m.captured === 'q' ? 8 : 4);
-      }
-    }
-    const prudence = R.simplifier && R.avantFinale ? 0.5 : 1;
-    const c = cible(elo), ph = phaseDe(ply);
-    const pG = Math.min(0.6, R.kg * c.g * ph.g * prudence), pE = Math.min(0.6, R.ke * c.e * ph.e * prudence);
-    const T = R.t0 * Math.exp(-(Math.max(100, Math.min(2400, elo)) - REF.elo) / R.tPente) * ph.i;
-    const r = alea();
-    const gaffes = coups.filter(x => x.perte >= 300);
-    const erreurs = coups.filter(x => x.perte >= 100 && x.perte < 300);
-    const bons = coups.filter(x => x.perte < 100);
-    let sorte = 'normal', pool = bons, poids = (x) => x.attrait * Math.exp(-x.perte / T);
-    if (r < pG && gaffes.length) {
-      sorte = 'gaffe'; pool = gaffes; poids = (x) => x.attrait * Math.exp(-(x.perte - 300) / 450);
-    } else if (r < pG + pE && erreurs.length) {
-      sorte = 'erreur'; pool = erreurs; poids = (x) => x.attrait;
-    }
-    const x = tirer(pool, poids, alea);
-    return { uci: x.uci, sorte, perte: x.perte };
   }
 
   /* ------------------------------------------------------------ les occasions tactiques
@@ -576,7 +520,7 @@
     const E = expl();
     let f = null;
     try { f = E.analyserCoup(fen, uci, prec); } catch (e) { f = null; }
-    if (!f) return { motifs: [], force: false };
+    if (!f) return { motifs: [], force: false, menace: false };
     const out = [];
     if (f.mat) out.push('mat');
     if (f.fourchette) out.push('fourchette');
@@ -584,7 +528,8 @@
     if (f.enfilades.length) out.push('enfilade');
     if (f.decouvertes.some(x => x.t === 'k' || E.V(x.t) >= 300)) out.push('decouverte');
     if (f.capture && f.capture.net >= 250 && !f.capture.reprise) out.push('prise');
-    return { motifs: out, force: !!(f.echec || f.capture), san: f.san };
+    /* `menace` : le coup attaque une pièce (pas un pion) qui se gagnerait */
+    return { motifs: out, force: !!(f.echec || f.capture), san: f.san, menace: f.menaces.some(x => x.t !== 'k' && x.t !== 'p') };
   }
   function jouerUci(j, uci) {
     try { return j.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); } catch (e) { return null; }
@@ -663,16 +608,32 @@
      qu'eux une pièce que rien ne menaçait (6,2 % des coups contre 3,3 %) et
      remettait quatre fois plus souvent une pièce sur sa case de départ
      (2,2 % contre 0,5 %) ; avec eux, il retrouve leurs proportions et
-     prévoit mieux leurs coups (−2,176 contre −2,197 pour le réseau). */
+     prévoit mieux leurs coups (−2,176 contre −2,197 pour le réseau).
+     Les six derniers (14 novembre 2026) viennent d'une mesure sur 5 960
+     coups des deux camps : les humains jouent volontiers un coup qui
+     attaque une pièce, même défendue (`vise`), ou qui la gagnerait
+     (`menace`) ; ils répondent près du dernier coup adverse
+     (`pres_dernier`) ; ils poussent les pions du centre (`pion_centre`)
+     bien plus que ceux du bord (`pion_bord`, que le modèle jouait deux fois
+     trop) ; et ils échangent moins que le modèle ne le croyait (`echange`).
+     Avec eux, le coup joué est prévu à −2,157 au lieu de −2,269. */
   const TRAITS = ['l1', 'l2', 'l3', 'gaffe', 'erreur', 'prise_v', 'prise', 'reprise', 'echec', 'roque',
     'p_n', 'p_b', 'p_r', 'p_q', 'p_k', 'roi_tot', 'dame_tot', 'sauve', 'laisse', 'menace_ignoree',
     'gratuite', 'promo', 'l1_elo', 'l3_elo', 'gaffe_elo', 'l1_temps', 'gaffe_temps', 'l1_phase', 'gaffe_phase',
     'joue_tac', 'joue_tac_bon', 'joue_mat', 'cede_tac', 'cede_tac_gaffe', 'cede_mat',
-    'recul_menace', 'recul_libre', 'rentre', 'rentre_libre', 'retour_depart', 'avance', 'developpe', 'centre'];
+    'recul_menace', 'recul_libre', 'rentre', 'rentre_libre', 'retour_depart', 'avance', 'developpe', 'centre',
+    'vise', 'pres_dernier', 'pion_centre', 'pion_bord', 'echange', 'menace'];
   /* cases de départ des pièces, par colonne (sur la première rangée) */
   const DEPARTS = { n: 'bg', b: 'cf', q: 'd', r: 'ah' };
   /* éloignement du centre : 0 sur d4-e5, 3 au bord */
   const loinCentre = (sq) => Math.max(Math.abs(sq.charCodeAt(0) - 100.5), Math.abs(+sq[1] - 4.5)) - 0.5;
+  const CENTRE4 = new Set(['d4', 'e4', 'd5', 'e5']);
+  /* distance entre deux cases, en pas de roi */
+  const ecart = (a, b) => Math.max(Math.abs(a.charCodeAt(0) - b.charCodeAt(0)), Math.abs(+a[1] - +b[1]));
+  /* Les indices coûteux d'un coup tiennent dans un code rangé avec la
+     position (voir traitsPosition). Les deux derniers ont été ajoutés après
+     coup : CODE_VU dit qu'ils y sont. */
+  const CODE_VISE = 8192, CODE_MENACE = 16384, CODE_VU = 32768;
   const TACTIQUES = new Set(['fourchette', 'clouage', 'enfilade', 'decouverte']);
   const VALP = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
   const autreC = (c) => (c === 'w' ? 'b' : 'w');
@@ -697,6 +658,31 @@
     for (let i = gains.length - 1; i >= 0; i--) net = Math.max(0, gains[i] - net);
     return net;
   }
+  /* Le coup (sans prise) pose une pièce qui attaque maintenant une pièce
+     adverse — pas un pion, pas le roi — qu'elle n'attaquait pas : « j'attaque
+     sa dame », que l'attaque soit bonne ou non. */
+  function viseUnePiece(b, fen, m, c, adv, cache) {
+    if (m.captured || m.piece === 'k') return 0;
+    /* ce que le camp attaquait déjà : une fois par position, pas par coup */
+    if (!cache.cibles) {
+      cache.cibles = [];
+      for (const rg of b.board()) for (const x of rg) {
+        if (!x || x.color !== adv || x.type === 'p' || x.type === 'k') continue;
+        let par = [];
+        try { par = b.attackers(x.square, c); } catch (e) { /* position que chess.js refuse : pas d'attaque comptée */ }
+        cache.cibles.push({ sq: x.square, par });
+      }
+    }
+    if (!cache.cibles.length) return 0;
+    const b2 = new Echecs(fen); b2.move(m);
+    for (const x of cache.cibles) {
+      if (x.par.includes(m.from)) continue;
+      let apres = false;
+      try { apres = b2.attackers(x.sq, c).includes(m.to); } catch (e) { /* idem */ }
+      if (apres) return 1;
+    }
+    return 0;
+  }
   function pireEnPrise(jeu, couleur) {
     let pire = 0;
     for (const rg of jeu.board()) for (const x of rg) {
@@ -713,7 +699,9 @@
      « laisse une tactique ». Les parties coûteuses (échanges, tactiques)
      reviennent dans `cout` ({ a: pire perte avant /10, c: un code par
      coup }) : rangées avec la position, elles évitent de les recalculer à
-     chaque apprentissage. */
+     chaque apprentissage. En entrée, `cout.c` suit l'ordre de `lignes` ;
+     en sortie, celui de `ucis` (les mêmes quand toutes les lignes sont des
+     coups légaux, ce qui est le cas des lignes du moteur). */
   function traitsPosition(fen, precUci, lignes, ctx, cout) {
     const b = new Echecs(fen), c = b.turn(), adv = autreC(c);
     const legaux = new Map(b.moves({ verbose: true }).map(m => [m.from + m.to + (m.promotion || ''), m]));
@@ -727,30 +715,38 @@
     const precTo = precUci ? precUci.slice(2, 4) : null;
     const precM = precUci ? { from: precUci.slice(0, 2), to: precUci.slice(2, 4) } : null;
     const rangDe = (sq) => (c === 'w' ? +sq[1] - 1 : 8 - +sq[1]);
-    const X = [], ucis = [], pertes = [], codes = [];
+    const X = [], ucis = [], pertes = [], codes = [], cacheVise = {};
     for (const l of cs) {
       const m = legaux.get(l.uci);
       const perte = Math.max(0, borne(meilleur) - borne(l.cp));
       const capt = m.captured || null;
       const roque = m.flags.includes('k') || m.flags.includes('q');
-      let attaque, pireApres, gratuite, jt, jmat, ct, cmat;
+      let attaque, pireApres, gratuite, jt, jmat, ct, cmat, vise, menace;
       const code = cout ? cout.c[lignes.indexOf(l)] : undefined;
       if (code !== undefined && code !== null) {
         [attaque, gratuite, jt, jmat, ct, cmat] = [1, 2, 4, 8, 16, 32].map(bit => (code & bit ? 1 : 0));
-        pireApres = Math.floor(code / 64) * 10;
+        pireApres = Math.floor((code % CODE_VISE) / 64) * 10;
+        if (code & CODE_VU) { vise = code & CODE_VISE ? 1 : 0; menace = code & CODE_MENACE ? 1 : 0; } else {
+          /* position notée avant ces deux indices : on les calcule ici, sans moteur */
+          vise = viseUnePiece(b, fen, m, c, adv, cacheVise);
+          menace = motifsDuCoup(fen, l.uci, precM).menace ? 1 : 0;
+        }
       } else {
         attaque = 0;
         try { attaque = b.attackers(m.from, adv).length > 0 && seeSimple(b, m.from, adv) > 0 ? 1 : 0; } catch (e) { /* position que chess.js refuse : pas d'attaque comptée */ }
         const b2 = new Echecs(fen); b2.move(m);
         pireApres = pireEnPrise(b2, c);
         gratuite = capt && VALP[capt] - seeSimple(b2, m.to, adv) >= 200 ? 1 : 0;
-        const jm = motifsDuCoup(fen, l.uci, precM).motifs;
+        const mo = motifsDuCoup(fen, l.uci, precM), jm = mo.motifs;
+        menace = mo.menace ? 1 : 0;
+        vise = viseUnePiece(b, fen, m, c, adv, cacheVise);
         const rep = (l.pv || [])[1];
         const cm = rep ? motifsDuCoup(b2.fen(), rep, m).motifs : [];
         jt = jm.some(t => TACTIQUES.has(t)) ? 1 : 0; jmat = jm.includes('mat') ? 1 : 0;
         ct = cm.some(t => TACTIQUES.has(t)) ? 1 : 0; cmat = cm.includes('mat') ? 1 : 0;
       }
-      codes.push(attaque + 2 * gratuite + 4 * jt + 8 * jmat + 16 * ct + 32 * cmat + 64 * Math.round(pireApres / 10));
+      codes.push(attaque + 2 * gratuite + 4 * jt + 8 * jmat + 16 * ct + 32 * cmat + 64 * Math.round(pireApres / 10)
+        + CODE_VISE * vise + CODE_MENACE * menace + CODE_VU);
       const l1 = Math.min(perte, 100) / 100, l2 = Math.min(Math.max(perte - 100, 0), 200) / 200;
       const l3 = Math.min(Math.max(perte - 300, 0), 1200) / 1200;
       const g = perte >= 300 ? 1 : 0, e = perte >= 100 && perte < 300 ? 1 : 0;
@@ -770,7 +766,10 @@
         recul && attaque ? 1 : 0, recul && !attaque ? 1 : 0, rentre ? 1 : 0, rentre && !attaque ? 1 : 0,
         calme && r1 === 0 && (DEPARTS[m.piece] || '').includes(m.to[0]) ? 1 : 0, calme && r1 > r0 ? 1 : 0,
         !capt && (m.piece === 'n' || m.piece === 'b') && r0 === 0 && r1 > 0 ? 1 : 0,
-        fig ? (loinCentre(m.from) - loinCentre(m.to)) / 3 : 0]);
+        fig ? (loinCentre(m.from) - loinCentre(m.to)) / 3 : 0,
+        vise, precTo && !capt && ecart(m.to, precTo) <= 2 ? 1 : 0,
+        m.piece === 'p' && CENTRE4.has(m.to) ? 1 : 0, m.piece === 'p' && !capt && !m.promotion && 'ah'.includes(m.from[0]) ? 1 : 0,
+        capt && (l.pv || [])[1] && l.pv[1].slice(2, 4) === m.to ? 1 : 0, menace]);
       ucis.push(l.uci); pertes.push(perte);
     }
     return { X, ucis, pertes, lignes: cs, cout: { a: Math.round(pireAvant / 10), c: codes } };
@@ -782,11 +781,17 @@
   }
   /* Apprentissage : méthode de Newton sur la vraisemblance du coup joué,
      avec une pénalité L2 (λ = 0,5) qui garde les poids raisonnables quand
-     les données manquent. rows : [{ X, y, poids }]. */
+     les données manquent. rows : [{ X, y, poids }]. `opts.centre` : les
+     poids vers lesquels la pénalité ramène (zéro par défaut). Le bot
+     personnalisé part ainsi du bot standard : avec peu de positions il joue
+     comme lui, et il s'en écarte à mesure que tes adversaires le démentent. */
   async function entrainer(rows, opts) {
     opts = opts || {};
     const F = rows.length ? rows[0].X[0].length : TRAITS.length, lam = opts.l2 === undefined ? 0.5 : opts.l2;
-    let w = new Array(F).fill(0);
+    const centre = new Array(F).fill(0);
+    (opts.centre || []).slice(0, F).forEach((v, k) => { centre[k] = v; });
+    let w = centre.slice();
+    const ecartCarre = (w) => { let t = 0; for (let k = 0; k < F; k++) t += (w[k] - centre[k]) * (w[k] - centre[k]); return t; };
     const vraisemblance = (w) => {
       let ll = 0;
       for (const r of rows) {
@@ -794,7 +799,7 @@
         let t = 0; for (const v of sc) t += Math.exp(v - mx);
         ll += (r.poids || 1) * (sc[r.y] - mx - Math.log(t));
       }
-      return ll - lam * produit(w, w);
+      return ll - lam * ecartCarre(w);
     };
     let ll = vraisemblance(w);
     for (let it = 0; it < (opts.iterations || 25); it++) {
@@ -815,7 +820,7 @@
           }
         }
       }
-      for (let a = 0; a < F; a++) { g[a] -= 2 * lam * w[a]; H[a][a] += 2 * lam; for (let c2 = 0; c2 < a; c2++) H[a][c2] = H[c2][a]; }
+      for (let a = 0; a < F; a++) { g[a] -= 2 * lam * (w[a] - centre[a]); H[a][a] += 2 * lam; for (let c2 = 0; c2 < a; c2++) H[a][c2] = H[c2][a]; }
       const d = resoudre(H, g);
       let pas = 1, w2, ll2;
       for (let k = 0; k < 12; k++) {
@@ -991,29 +996,53 @@
     }
     return x;
   }
-  /* La règle du bot de base, en probabilités (même tirage que choisir()) :
-     pour comparer honnêtement le modèle appris à ce qu'on avait. */
-  function probasRegle(r, elo, ply) {
-    const R = CALIB, x = r.X, l = r.pertes;
-    const c = cible(elo), ph = phaseDe(ply);
-    const pG = Math.min(0.6, R.kg * c.g * ph.g), pE = Math.min(0.6, R.ke * c.e * ph.e);
-    const T = R.t0 * Math.exp(-(Math.max(100, Math.min(2400, elo)) - REF.elo) / R.tPente) * ph.i;
-    const i = (n) => TRAITS.indexOf(n);
-    const att = x.map(f => (f[i('prise')] ? 2.2 : 1) * (f[i('reprise')] ? 2 : 1) * (f[i('echec')] ? 1.5 : 1)
-      * (f[i('roque')] ? 2 : 1) * (f[i('roi_tot')] ? 0.35 : 1) * (f[i('dame_tot')] ? 0.6 : 1) * (f[i('promo')] ? 0.03 : 1));
-    const G = l.map(v => v >= 300), E = l.map(v => v >= 100 && v < 300), Bn = l.map(v => v < 100);
-    const aG = G.some(Boolean), aE = E.some(Boolean);
-    const PgC = aG ? pG : 0, PeC = aE ? (aG ? pE : pG + pE) : 0, PnC = 1 - PgC - PeC;
-    const p = new Array(l.length).fill(0);
-    const ajouter = (masque, poids, P) => {
-      const w = l.map((v, j) => (masque[j] ? poids(j) : 0)), t = w.reduce((a, v) => a + v, 0);
-      if (t > 0) for (let j = 0; j < l.length; j++) p[j] += P * w[j] / t;
-    };
-    if (aG) ajouter(G, (j) => att[j] * Math.exp(-(l[j] - 300) / 450), PgC);
-    if (aE) ajouter(E, (j) => att[j], PeC);
-    ajouter(Bn, (j) => att[j] * Math.exp(-l[j] / T), PnC);
-    return p;
+  /* ------------------------------------------------------------ le bot standard
+     Le bot standard choisit ses coups avec le même modèle que le bot
+     personnalisé, appris une fois pour toutes sur 8806 positions de parties
+     rapides entre 200 et 500 Elo (366 de moyenne), les deux camps : `w` sur
+     5960 positions après le 4e coup, `wOuv` sur 2846 positions des quatre
+     premiers coups, où l'on ne choisit pas de la même façon (les poids sont
+     dans l'ordre de TRAITS ; ceux de l'Elo sont nuls, le niveau se règle
+     plus bas). Avant, une règle écrite à la main tirait d'abord « gaffe,
+     erreur ou coup normal », puis un coup au hasard pondéré dans la
+     catégorie. Mesuré sur ces positions, hors apprentissage : elle donnait
+     au coup joué une vraisemblance de −2,578, le modèle −2,161 ; elle jouait
+     le premier choix du moteur 48 % du temps (les humains : 35 %), roquait
+     deux fois moins qu'eux, reculait deux fois plus une pièce que rien ne
+     menaçait, et mettait deux fois plus souvent sa dame en prise. */
+  const MODELE_STD = {
+    elo0: 366,
+    w: [
+      -0.8715, -0.7309, -0.976, -0.0401, 0.0751, 0.2274, 2.0361, 0.7775, 1.1211, 2.5796, -0.0081, -0.3186,
+      -0.2271, -0.4375, -0.0708, -0.6683, -0.0564, 0.4032, -0.2498, -1.05, 0.4838, -1.4704, 0, 0,
+      0, 0.4545, 0.669, 0.0416, 0.1285, 0.6357, -0.7605, 1.2612, 0.1703, 0.4041, 0.5857, 0.5,
+      -0.5614, -0.0924, -0.2073, -0.7061, -0.1822, 0.8615, 0.4429, 0.7833, 0.49, 0.7282, -0.6738, -0.9691,
+      0.4139],
+    wOuv: [
+      1.7411, -1.339, -1.1474, -0.4697, 0.3838, -0.0737, 0.3944, 1.1988, 0.974, 0.515, 0.5182, -0.1132,
+      -1.3859, -0.4069, -0.8739, -0.8739, -0.4069, -0.6978, -0.0215, -0.4816, -0.3774, 0, 0, 0,
+      0, 0, 0, 5.163, 0.1587, 0.7658, -0.1571, 0, 0.3947, 1.5247, -0.0355, -0.3234,
+      -0.8993, -0.3365, -0.056, -0.3314, -0.1739, -0.6484, 1.3099, 0.2261, 0.4205, 1.2683, -2.3414, -0.2238,
+      0.3158],
+  };
+  /* Le niveau. Le modèle joue comme un joueur de `elo0`. Pour un autre Elo,
+     on déplace ce qui fait la force d'un joueur : la part des gaffes, des
+     erreurs et des imprécisions, chacune avec sa pente mesurée (PENTE : les
+     gaffes sont divisées par e tous les 560 Elo, les erreurs tous les 650,
+     les imprécisions tous les 1 800). Le goût pour tel ou tel coup, à perte
+     égale, ne change pas. Au-delà de 500 Elo, c'est une extrapolation. */
+  function ajustementElo(perte, elo) {
+    const d = Math.max(100, Math.min(2400, elo || MODELE_STD.elo0)) - MODELE_STD.elo0;
+    const pente = perte >= 300 ? PENTE.g : perte >= 100 ? PENTE.e : perte >= 50 ? PENTE.i : 0;
+    return pente && d ? -d / pente : 0;
   }
+  /* Le score de chaque coup candidat (t : ce que rend traitsPosition). */
+  function scoresStandard(t, elo, ply) {
+    const w = ply < 8 ? MODELE_STD.wOuv : MODELE_STD.w;
+    return t.X.map((x, j) => produit(w, x) + ajustementElo(t.pertes[j], elo));
+  }
+  /* En probabilités, pour comparer le bot personnalisé au bot standard. */
+  const probasStandard = (r, elo, ply) => softmax(scoresStandard(r, elo, ply));
   /* Mesures sur des positions : vraisemblance moyenne du coup joué, coup
      joué dans le premier choix ou les trois premiers, part de gaffes
      prévue et observée. `probas(r)` : probabilité de chaque candidat. */
@@ -1031,7 +1060,7 @@
     return { ll: ll / n, top1: t1 / n, top3: t3 / n, gaffesPrevues: gp / n, gaffesObservees: go / n, n: rows.length };
   }
   /* Validation croisée par partie (aucune partie à la fois dans
-     l'apprentissage et dans le test) : le modèle contre la règle de base. */
+     l'apprentissage et dans le test) : le modèle contre le bot standard. */
   async function valider(rows, k, pendant) {
     const parties = [...new Set(rows.map(r => r.g))];
     const pli = new Map(parties.map((g, i) => [g, i % k]));
@@ -1039,34 +1068,62 @@
     for (let f = 0; f < k; f++) {
       const app = rows.filter(r => pli.get(r.g) !== f), test = rows.filter(r => pli.get(r.g) === f);
       if (!test.length || !app.length) continue;
-      const w = await entrainer(app, { pendant });
+      const w = await entrainer(app, { pendant, centre: MODELE_STD.w });
       res.modele.push(mesurer(test, (r) => softmax(r.X.map(x => produit(w, x)))));
-      res.regle.push(mesurer(test, (r) => probasRegle(r, r.elo || 400, r.ply || 30)));
+      res.regle.push(mesurer(test, (r) => probasStandard(r, r.elo || 400, r.ply === undefined ? 30 : r.ply)));
     }
     const moy = (l, c) => l.reduce((a, x) => a + x[c] * x.n, 0) / l.reduce((a, x) => a + x.n, 0);
     const out = {};
     for (const m of ['modele', 'regle']) out[m] = Object.fromEntries(['ll', 'top1', 'top3', 'gaffesPrevues', 'gaffesObservees'].map(c => [c, moy(res[m], c)]));
     return out;
   }
-  /* Le coup du bot personnalisé. reglage : comme choisir() (finales). */
-  function choisirPerso(lignes, fen, prec, ply, modele, ctx, alea, reglage) {
-    alea = alea || Math.random;
-    const t = traitsPosition(fen, prec ? prec.from + prec.to + (prec.promotion || '') : null, lignes, Object.assign({ ply }, ctx));
-    if (!t) return null;
-    if (t.ucis.length === 1) return { uci: t.ucis[0], sorte: 'seul', perte: 0 };
-    const Xm = adapter(modele, t.X);
-    const sc = modele.H ? scoresReseau(modele, Xm) : Xm.map(x => produit(modele.w, x));
+  /* Le tirage du coup, d'après les scores. `reglage` (thème « finales ») :
+     le bot échange volontiers (une prise que l'adversaire reprend aussitôt),
+     surtout les dames, et se trompe deux fois moins avant d'y être, pour
+     que la partie arrive jusqu'à la finale. Renvoie { uci, sorte, perte }. */
+  function tirerCoup(t, sc, fen, alea, reglage) {
     if (reglage && reglage.simplifier) {
       t.ucis.forEach((u, j) => {
         const m = jouerUci(new Echecs(fen), u), suite = (t.lignes[j].pv || [])[1];
-        if (m && m.captured && suite && suite.slice(2, 4) === m.to) sc[j] += Math.log(m.captured === 'q' ? 8 : 4);
-        if (reglage.avantFinale && t.pertes[j] >= 300) sc[j] += Math.log(0.5);
+        /* un échange qui ne coûte rien : sinon on encouragerait à donner une pièce */
+        if (m && m.captured && suite && suite.slice(2, 4) === m.to && t.pertes[j] < 100) sc[j] += Math.log(m.captured === 'q' ? 8 : 4);
+        if (reglage.avantFinale && t.pertes[j] >= 100) sc[j] += Math.log(0.5);
       });
     }
     const p = softmax(sc);
     const j = tirer(t.ucis.map((u, k) => k), (k) => p[k], alea);
     const perte = t.pertes[j];
     return { uci: t.ucis[j], sorte: perte >= 300 ? 'gaffe' : perte >= 100 ? 'erreur' : 'normal', perte };
+  }
+  const uciDe = (m) => (m ? m.from + m.to + (m.promotion || '') : null);
+  /* Le coup du bot standard. `lignes` : tous les coups de la position avec
+     leur score (Moteur.multi, du point de vue du trait). `ctx.reste` : les
+     secondes à sa pendule (il gaffe plus quand le temps presse). */
+  function choisir(lignes, fen, elo, ply, prec, alea, reglage, ctx) {
+    alea = alea || Math.random;
+    const t = traitsPosition(fen, uciDe(prec), lignes, { elo: MODELE_STD.elo0, reste: ctx ? ctx.reste : null, ply });
+    if (!t) {
+      const m = new Echecs(fen).moves({ verbose: true })[0];
+      return m ? { uci: uciDe(m), sorte: 'seul', perte: 0 } : null;
+    }
+    if (t.ucis.length === 1) return { uci: t.ucis[0], sorte: 'seul', perte: 0 };
+    return tirerCoup(t, scoresStandard(t, elo, ply), fen, alea, reglage);
+  }
+  /* Le coup du bot personnalisé : ses poids à lui, appris sur tes adversaires. */
+  function choisirPerso(lignes, fen, prec, ply, modele, ctx, alea, reglage) {
+    alea = alea || Math.random;
+    const t = traitsPosition(fen, uciDe(prec), lignes, Object.assign({ ply }, ctx));
+    if (!t) return null;
+    if (t.ucis.length === 1) return { uci: t.ucis[0], sorte: 'seul', perte: 0 };
+    const Xm = adapter(modele, t.X);
+    return tirerCoup(t, modele.H ? scoresReseau(modele, Xm) : Xm.map(x => produit(modele.w, x)), fen, alea, reglage);
+  }
+  /* En partie libre, le bot standard ne récite pas la théorie : entre 200 et
+     500 Elo, quand la position est dans le livre, le coup joué est un coup du
+     livre 62 % du temps (1 077 coups d'adversaires). Au-delà, on suppose
+     qu'on la connaît de mieux en mieux (extrapolation). */
+  function suitLivre(elo) {
+    return Math.max(0.5, Math.min(0.97, 0.62 + ((elo || MODELE_STD.elo0) - MODELE_STD.elo0) * 0.00033));
   }
   /* Le livre des adversaires : les coups qu'ils t'ont joués dans les douze
      premiers demi-coups. `livre` : { clé de position: [[uci, san, n, nCoriace]] },
@@ -1138,7 +1195,8 @@
     /* les mesures sont en 10 min : on met à l'échelle de la cadence jouée */
     let t = Math.exp(l) * 1000 * (pendule.base + 40 * (pendule.inc || 0)) / 600;
     if (!horsLivre) t *= TEMPS.livre;
-    return Math.max(500, Math.min(t, reste / 10));
+    /* au moins une demi-seconde, mais jamais plus que la moitié de ce qui reste */
+    return Math.max(Math.min(500, reste / 2), Math.min(t, reste / 10));
   }
 
   /* Un humain abandonne parfois. Mesuré sur 476 parties entre 200 et 500 Elo
@@ -1157,9 +1215,10 @@
 
   racine.Bot = {
     LIVRE, normaliser, comprendre, arbre, cleDe, lignesDe, positionsDef, varianteSuivie, tirer,
-    cible, phaseDe, CALIB, choisir, attrait, tempsReflexion, probaAbandon, REF, PENTE,
+    cible, choisir, attrait, tempsReflexion, probaAbandon, REF, PENTE,
+    MODELE_STD, scoresStandard, probasStandard, ajustementElo, suitLivre, viseUnePiece,
     THEMES, motifsDuCoup, occasions, choisirOccasion, majNiveau,
-    TRAITS, traitsPosition, entrainer, mesurer, valider, probasRegle, choisirPerso, softmax, produit,
+    TRAITS, traitsPosition, entrainer, mesurer, valider, choisirPerso, softmax, produit,
     entrainerReseau, scoresReseau, probasModele, nbEntrees,
     compterLivre, arbreDuLivre, seeSimple, POIDS_CORIACE,
   };

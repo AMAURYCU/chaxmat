@@ -230,15 +230,31 @@ Une partie contre le bot, sur ce que tu veux travailler.
 
 **Le bot.** Il commence par la ligne demandée : celle de ton répertoire s'il en a un
 pour cette ouverture, sinon celle du répertoire d'exemple, et les variantes du livre de
-l'application. Ensuite, il joue avec Stockfish, mais à ton niveau : il fait autant de
-gaffes (coups qui perdent 3 points ou plus), d'erreurs et d'imprécisions qu'un joueur
-de cet Elo. Ces proportions viennent de 476 parties rapides chess.com entre 200 et 500
-Elo, analysées par Stockfish ; au-delà de 500 Elo, c'est une estimation. La force part
-de ton dernier Elo chess.com ; sans partie chess.com, elle est estimée d'après tes
-gaffes. Le curseur la change pour une partie.
+l'application. Ensuite, il choisit ses coups comme les joueurs de 200 à 500 Elo.
+Stockfish note les coups possibles, et le bot choisit avec un modèle appris sur 8 806
+positions de leurs parties. Sur 5 960 de leurs coups, il joue le premier choix du
+moteur 36 % du temps (eux : 35 % ; l'ancien bot : 47 %), roque quand il peut 22 % du
+temps (eux : 22 %, l'ancien : 11 %), recule une pièce que rien ne menace 3 % du temps
+(eux : 3 %, l'ancien : 7 %) et met sa dame en prise 0,8 % du temps (eux : 1 %, l'ancien :
+2 %). Son niveau se règle toujours avec l'Elo : plus il est haut, moins il gaffe. Au-delà
+de 500 Elo, c'est une extrapolation. La force part de ton dernier Elo chess.com ; sans
+partie chess.com, elle est estimée d'après tes gaffes. Le curseur la change pour une
+partie.
 
-Avec une pendule, le bot prend le temps de réflexion d'un joueur de ce niveau : en
-moyenne 8 secondes par coup en partie de 10 minutes, moins dans la ligne.
+**Son rythme.** Avec une pendule, le temps que le bot prend dépend de la situation :
+une reprise en 2 à 3 secondes, un coup tranquille de milieu de partie en 8 à 9
+secondes, la fin de partie plus vite. Ça vient de 23 090 coups de parties de 10
+minutes.
+
+**Il peut abandonner.** Comme un humain : 62 % des parties entre 200 et 500 Elo
+finissent par un abandon. Le bot abandonne rarement entre −3 et −5, plus souvent en
+dessous, jamais dans le thème « finales » ni dans les premiers coups. Si tu ne veux
+pas, décoche « Le bot peut abandonner ».
+
+**Le livre d'ouvertures.** En partie libre, le bot ne récite plus la théorie : à 400
+Elo, il suit le livre environ 6 fois sur 10 à chaque coup, comme les joueurs de ce
+niveau, et de plus en plus quand l'Elo monte. Dans un thème d'ouverture, il suit
+toujours la ligne demandée.
 
 **Les tactiques.** Quand tu demandes un motif, le bot te laisse de temps en temps une
 occasion : il ne pare pas une fourchette, il laisse un clouage ou un mat. Pas à chaque
@@ -290,7 +306,7 @@ sous le formulaire :
 Compte une demi-heure environ pour 500 parties, l'entraîneur ouvert. « Arrêter » en
 route garde ce qui est fait et apprend dessus (150 positions au moins).
 
-**Ce qu'il regarde.** Pour chaque coup possible, 43 indices, avec un poids chacun :
+**Ce qu'il regarde.** Pour chaque coup possible, 49 indices, avec un poids chacun :
 ce que le coup perd selon Stockfish ; la prise et sa valeur ; la reprise ; l'échec ; le
 roque ; la pièce qui bouge ; le roi qui se promène et la dame sortie tôt ; la pièce
 attaquée mise à l'abri, le matériel laissé en prise, la menace laissée sans réponse ;
@@ -310,7 +326,7 @@ temps, contre 37,7 % pour le modèle simple et 36,0 % pour le bot standard. Avec
 positions, les deux faisaient jeu égal : il faut des positions, pas seulement des
 parties.
 
-**Le sens des coups.** Les huit derniers indices sont arrivés plus tard. Avant eux, le
+**Le sens des coups.** Huit de ces indices sont arrivés plus tard. Avant eux, le
 bot ne savait pas si une pièce avance ou recule, et ça se voyait : sur les 5 078
 positions de ce joueur, il reculait une pièce que rien ne menaçait sur 6,2 % de ses
 coups (les humains : 3,3 %), rentrait un cavalier, un fou ou la dame sur sa première
@@ -319,6 +335,13 @@ trop souvent (2,2 % contre 0,5 %). Avec eux, il retrouve leurs proportions, et p
 mieux leurs coups sur des parties qu'il n'a pas vues. Un bot appris avant ces indices
 joue comme avant ; un encart te propose de les lui apprendre, sur les positions déjà
 notées, sans Stockfish ni connexion.
+
+**Six indices de plus.** Le bot personnalisé part maintenant des poids du bot standard
+et s'en écarte à mesure que tes adversaires jouent autrement. Il regarde aussi six
+choses de plus : attaquer une pièce, menacer d'en gagner une, répondre près du dernier
+coup, pousser un pion du centre, pousser un pion du bord (a ou h) et échanger. Un bot
+déjà créé les apprend avec le bouton « Lui apprendre les nouveaux indices », sans
+Stockfish ni connexion.
 
 **Ce qu'il affiche.** Sur des parties qu'il n'a jamais vues (validation croisée par
 partie) : combien de fois son premier choix est le coup que ton adversaire a joué,

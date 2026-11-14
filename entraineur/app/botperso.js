@@ -8,9 +8,10 @@
       devait jouer (après le 5e coup) et fait noter par Stockfish tous les
       coups possibles, avec ta meilleure réponse à chacun.
    3. Il apprend comment ces adversaires choisissent parmi ces coups :
-      35 indices par coup (perte, prise, échec, roque, pièce laissée en
-      prise, fourchette concédée, pendule…), un poids par indice
-      (Bot.entrainer, dans bot.js).
+      49 indices par coup (perte, prise, échec, roque, pièce laissée en
+      prise, fourchette concédée, pièce attaquée, pendule…), un poids par
+      indice (Bot.entrainer, dans bot.js). Il part des poids du bot
+      standard et s'en écarte à mesure que tes adversaires le démentent.
    4. Il mesure, sur des parties qu'il n'a pas vues, s'il prévoit leurs
       coups mieux que le bot standard.
    Deux versions : « personnalisé » (toutes tes parties) et « coriace » (les
@@ -140,13 +141,21 @@ async function analyserPositionBP(moteur, p, ply) {
     e: p.eloAdv, t: reste, s: p.score,
   };
   const t = Bot.traitsPosition(fen, x.r, lignes, { elo: x.e || 400, reste, ply });
-  const code = (u) => { const i = t ? t.ucis.indexOf(u) : -1; return i < 0 ? '' : t.cout.c[i]; };
-  x.a = t ? t.cout.a : 0;
-  x.l = lignes.map(l => l.uci + ':' + l.cp + ':' + ((l.pv && l.pv[1]) || '') + ':' + code(l.uci)).join(' ');
+  rangerCoutBP(x, lignes, t);
   const y = t ? t.ucis.indexOf(joue) : -1;
   BP.cache.set(p.url + '|' + ply, y < 0 ? { vide: true } : { X: t.X, y, pertes: t.pertes });
   return x;
 }
+/* Range avec la position les indices coûteux de chaque coup (t : ce que
+   rend Bot.traitsPosition). */
+function rangerCoutBP(x, lignes, t) {
+  const code = (u) => { const i = t ? t.ucis.indexOf(u) : -1; return i < 0 ? '' : t.cout.c[i]; };
+  x.a = t ? t.cout.a : 0;
+  x.l = lignes.map(l => l.uci + ':' + l.cp + ':' + ((l.pv && l.pv[1]) || '') + ':' + code(l.uci)).join(' ');
+}
+/* Une position notée avant l'ajout d'indices coûteux (aucun code, ou des
+   codes sans les deux derniers) : ils seront calculés à l'apprentissage. */
+const coutAncienBP = (x) => x.a === undefined || x.l.split(' ').some(t => { const c = t.split(':')[3]; return c !== undefined && c !== '' && !(+c & 32768); });
 const lignesBP = (x) => x.l.split(' ').map(t => { const [uci, cp, rep] = t.split(':'); return { uci, cp: +cp, pv: [uci, rep || null] }; });
 const coutBP = (x) => (x.a === undefined ? null
   : { a: x.a, c: x.l.split(' ').map(t => { const c = t.split(':')[3]; return c === undefined || c === '' ? null : +c; }) });
@@ -171,7 +180,7 @@ async function deroulerBP(parties, moteur, log, arret, limite) {
 async function exemplesBP() {
   const pos = positionsBot(), rows = [];
   const total = nbPositionsBot();
-  let k = 0;
+  let k = 0, range = false;
   BP.fait = 0; BP.total = total; BP.t0 = Date.now();
   for (const [url, l] of Object.entries(pos)) for (const x of l) {
     if (x.x) continue;
@@ -179,7 +188,10 @@ async function exemplesBP() {
     const cle = url + '|' + x.p;
     let t = BP.cache.get(cle);
     if (!t) {
-      const r = Bot.traitsPosition(x.f, x.r, lignesBP(x), { elo: x.e || 400, reste: x.t, ply: x.p }, coutBP(x));
+      const lignes = lignesBP(x), ancien = coutAncienBP(x);
+      const r = Bot.traitsPosition(x.f, x.r, lignes, { elo: x.e || 400, reste: x.t, ply: x.p }, coutBP(x));
+      /* les indices calculés ici sont rangés : la prochaine fois, plus rien à refaire */
+      if (ancien && r) { rangerCoutBP(x, lignes, r); range = true; if (k % 200 === 0) sauver(); }
       const y = r ? r.ucis.indexOf(x.j) : -1;
       t = y < 0 ? { vide: true } : { X: r.X, y, pertes: r.pertes };
       BP.cache.set(cle, t);
@@ -188,10 +200,12 @@ async function exemplesBP() {
     if (t.vide) continue;
     rows.push({ X: t.X, y: t.y, pertes: t.pertes, g: url, elo: x.e || 400, ply: x.p, s: x.s, poids: 1 });
   }
+  if (range) sauver();
   return rows;
 }
-/* Validation croisée par partie (5 plis) : le bot standard, le modèle
-   simple et, avec assez de positions, le réseau à 8 neurones. On garde le
+/* Validation croisée par partie (5 plis) : le bot standard (acc.regle, du
+   nom de l'ancienne règle), le modèle simple et, avec assez de positions,
+   le réseau à 8 neurones. On garde le
    meilleur des deux modèles appris sur les parties qu'ils n'ont pas vues. */
 async function comparerBP(rows, avecReseau) {
   const k = 5, parties = [...new Set(rows.map(r => r.g))];
@@ -201,9 +215,9 @@ async function comparerBP(rows, avecReseau) {
     const app = rows.filter(r => pli.get(r.g) !== f), test = rows.filter(r => pli.get(r.g) === f);
     if (!app.length || !test.length) continue;
     BP.message = tx('Test {0} sur {1}…', [f + 1, k]); majProgressionBP();
-    const w = await Bot.entrainer(app, { pendant: pauseBP });
+    const w = await Bot.entrainer(app, { pendant: pauseBP, centre: Bot.MODELE_STD.w });
     acc.simple.push(Bot.mesurer(test, (r) => Bot.probasModele({ w }, r.X)));
-    acc.regle.push(Bot.mesurer(test, (r) => Bot.probasRegle(r, r.elo || 400, r.ply || 30)));
+    acc.regle.push(Bot.mesurer(test, (r) => Bot.probasStandard(r, r.elo || 400, r.ply === undefined ? 30 : r.ply)));
     if (avecReseau) {
       /* arrêt précoce : une partie sur sept de l'apprentissage sert de contrôle */
       const gs = [...new Set(app.map(r => r.g))], val = new Set(gs.filter((g, i) => i % 7 === 3));
@@ -241,8 +255,9 @@ async function entrainerBP(log, sansTest) {
   }
   BP.message = tx('Apprentissage sur toutes les positions…'); majProgressionBP();
   const coriace = rows.map(r => Object.assign({}, r, { poids: Bot.POIDS_CORIACE[r.s] || 1 }));
-  const w = await Bot.entrainer(rows, { pendant: pauseBP });
-  const wc = await Bot.entrainer(coriace, { pendant: pauseBP });
+  /* les deux partent des poids du bot standard (voir Bot.entrainer) */
+  const w = await Bot.entrainer(rows, { pendant: pauseBP, centre: Bot.MODELE_STD.w });
+  const wc = await Bot.entrainer(coriace, { pendant: pauseBP, centre: Bot.MODELE_STD.w });
   let m = { w }, mc = { w: wc };
   if (forme === 'reseau') {
     /* après un import, le réseau repart du précédent : moins d'itérations */
@@ -295,7 +310,8 @@ async function creerBotPerso() {
   }
 }
 /* Un bot appris avant l'ajout d'indices (le sens des coups, le 8 novembre
-   2026) joue comme avant, avec ceux qu'il connaît. Pour qu'il apprenne les
+   2026 ; les pièces attaquées, le centre et les échanges, le 14) joue comme
+   avant, avec ceux qu'il connaît. Pour qu'il apprenne les
    nouveaux, il suffit de refaire l'apprentissage sur les positions déjà
    notées : ni Stockfish, ni connexion. */
 const anciensIndicesBP = (bp) => !!bp && !!bp.w && (bp.traits || []).length < Bot.TRAITS.length;
@@ -373,6 +389,9 @@ const LIBELLES_BP = () => ({
   rentre: tx('Ramener un cavalier, un fou ou la dame sur sa première rangée'),
   retour_depart: tx('Remettre une pièce sur sa case de départ'), avance: tx('Avancer une pièce'),
   developpe: tx('Sortir un cavalier ou un fou'),
+  vise: tx('Attaquer une pièce adverse'), menace: tx('Menacer de gagner une pièce'),
+  pres_dernier: tx('Jouer près du dernier coup adverse'), pion_centre: tx('Pousser un pion au centre'),
+  pion_bord: tx('Pousser un pion a ou h'), echange: tx('Échanger des pièces'),
 });
 function appris(bp) {
   const L = LIBELLES_BP();
@@ -405,8 +424,8 @@ function rendrePerso() {
     const m = bp.mesures || {}, mo = m.modele || {}, re = m.regle || {};
     if (anciensIndicesBP(bp)) {
       z.append(el('div', { class: 'perso-nouveau' },
-        el('p', { style: 'margin:0 0 8px' }, el('strong', {}, tx('Nouveaux indices : le sens des coups.')), ' ',
-          tx('Ton bot ne savait pas si une pièce avance ou recule, et il ramenait trop souvent des pièces sur leur case de départ. Il peut l’apprendre sur les positions déjà notées, sans Stockfish ni connexion (quelques minutes, un peu plus sur téléphone). D’ici là, il joue comme avant.')),
+        el('p', { style: 'margin:0 0 8px' }, el('strong', {}, tx('Nouveaux indices.')), ' ',
+          tx('Ton bot peut apprendre ce qu’il ne regardait pas encore : attaquer une pièce adverse, répondre près du dernier coup, pousser les pions du centre plutôt que ceux du bord, échanger ou non. Il l’apprend sur les positions déjà notées, sans Stockfish ni connexion (quelques minutes, un peu plus sur téléphone). D’ici là, il joue comme avant.')),
         el('button', { class: 'b', onclick: reapprendreBP }, tx('Lui apprendre les nouveaux indices'))));
     }
     z.append(el('p', { style: 'margin:0 0 10px' },
