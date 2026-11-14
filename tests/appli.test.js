@@ -96,6 +96,48 @@ test('application', { timeout: 600000 }, async (t) => {
     assert.strictEqual(Object.keys(JSON.parse(fs.readFileSync(s.fichier, 'utf8')).parties).length, 40, 'tout est écrit sur le disque');
   });
 
+  await t.test('bilan : suites concrètes, flèches numérotées, imprécisions sans texte', async () => {
+    const r = await page.evaluate(async () => {
+      SUITES.noeuds = 20000; SUITES.lent = 1e9;    // rapide, et sans la règle de l'appareil lent : c'est le mécanisme qu'on vérifie
+      const attendre = async () => { await new Promise((ok) => setTimeout(ok, 50)); while (B.suites) await new Promise((ok) => setTimeout(ok, 100)); };
+      for (const p of Object.values(S.d.parties).filter((x) => x.moteur && x.moteur.evals)) {
+        ouvrirBilan(p);
+        await attendre();
+        const M = B.M;
+        const err = M.notes.filter((n) => n.mien && n.perte >= 100 && n.cls !== 'matlong' && !n.joueMeilleur && !M.coups[n.i].san.includes('#'));
+        const avec = err.find((n) => { const d = M.explication(n.i); return d && d.montre && d.montre.cote === 'a'; });
+        const imp = M.notes.find((n) => n.cls === 'imp' && n.meilleur && n.meilleur !== M.coups[n.i].uci);
+        if (!avec || !imp) continue;
+        allerA(avec.i + 1);
+        const d = M.explication(avec.i);
+        const info = document.getElementById('bil-info');
+        const erreur = { texte: info.textContent, nums: [...document.querySelectorAll('#plateau-bilan .num-fleche')].map((g) => g.textContent),
+          attendus: Math.min(4, d.montre.coups.length), compte: !!info.querySelector('.bil-compte') };
+        allerA(imp.i + 1);
+        const fl = B.plateau.fleches;
+        const imprecision = { texte: info.textContent, fleches: fl.map((f) => f.de + f.vers + ':' + f.couleur), best: M.notes[imp.i].meilleur.slice(0, 4) };
+        const L = p.moteur.lignes;
+        return { erreur, imprecision, lignes: L && L.v, nb: L && Object.keys(L.l).length, err: err.length };
+      }
+      return null;
+    });
+    assert.ok(r, 'une partie avec une erreur expliquée par sa suite et une imprécision');
+    assert.strictEqual(r.lignes, 1);
+    assert.strictEqual(r.nb, r.err, 'une suite par erreur');
+    assert.deepStrictEqual(r.erreur.nums, Array.from({ length: r.erreur.attendus }, (x, k) => String(k + 1)));
+    assert.ok(r.erreur.compte, 'le compte des pièces au bout de la suite');
+    assert.match(r.erreur.texte, /Pourquoi c’est une (gaffe|erreur)|Une suite difficile à voir/);
+    assert.doesNotMatch(r.imprecision.texte, /Pourquoi c’est une imprécision|Ce qu’il fallait jouer/);
+    assert.deepStrictEqual(r.imprecision.fleches, [r.imprecision.best + ':' + '#2f7d4f'], 'seulement la flèche verte du meilleur coup');
+    /* les suites sont gardées sur le disque */
+    await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 15000 });
+    const disque = JSON.parse(fs.readFileSync(s.fichier, 'utf8'));
+    assert.ok(Object.values(disque.parties).some((p) => p.moteur && p.moteur.lignes && Object.keys(p.moteur.lignes.l).length));
+    await page.evaluate(() => { B.jeton++; onglet('jour'); });
+    assert.deepStrictEqual(suivi.erreurs, []);
+    assert.deepStrictEqual(suivi.csp, []);
+  });
+
   await t.test('un Stockfish mort est remplacé, un Stockfish introuvable échoue au lieu d’attendre', async () => {
     const r = await page.evaluate(async () => {
       const avant = await obtenirMoteur();

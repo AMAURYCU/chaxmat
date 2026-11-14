@@ -222,6 +222,9 @@ docs/             le site (GitHub Pages) et les captures d'écran
 requirements.txt  les dépendances (paquets pip, puis tout le reste)
 tests/            les tests (Node et Playwright)
 outils/           traductions.py : vérifier et compléter la traduction anglaise
+                  banc-bilan.js : mesurer ce que dit le bilan sur un fichier de parties
+                  suites-moteur.py : les suites du bilan avec Stockfish natif (pour le banc)
+                  avant-apres.js : page de comparaison du bilan entre deux versions
 package.json      les outils de développement (tests, lint, types) ; l'application
                   elle-même n'a besoin d'aucun paquet
 ```

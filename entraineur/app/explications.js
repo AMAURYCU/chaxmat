@@ -3,11 +3,15 @@
    Il ajuste ce qui dépend du niveau : les mots qui qualifient la précision
    d'une partie, et la longueur à partir de laquelle un mat forcé non vu n'est
    plus compté comme une gaffe (un débutant n'a pas à voir un mat en quatre).
+   `suiteLongue` : dans le bilan, une perte de matériel qui n'arrive qu'au
+   bout de ce nombre de coups adverses (ou plus) est montrée sans reproche,
+   hors des leçons. Seulement la présentation : les statistiques de
+   l'application n'en dépendent pas.
    ========================================================================== */
 const NIVEAUX_JOUEUR = {
-  debutant: { nom: tx('Débutant (moins de 1000 Elo)'), matLong: 4, precision: [86, 76, 64, 52] },
-  intermediaire: { nom: tx('Intermédiaire (1000 à 1600 Elo)'), matLong: 6, precision: [90, 82, 72, 60] },
-  confirme: { nom: tx('Confirmé (plus de 1600 Elo)'), matLong: Infinity, precision: [94, 88, 80, 70] },
+  debutant: { nom: tx('Débutant (moins de 1000 Elo)'), matLong: 4, suiteLongue: 4, precision: [86, 76, 64, 52] },
+  intermediaire: { nom: tx('Intermédiaire (1000 à 1600 Elo)'), matLong: 6, suiteLongue: 5, precision: [90, 82, 72, 60] },
+  confirme: { nom: tx('Confirmé (plus de 1600 Elo)'), matLong: Infinity, suiteLongue: Infinity, precision: [94, 88, 80, 70] },
 };
 function niveauJoueur() {
   const n = typeof S !== 'undefined' && S.d && S.d.reglages && S.d.reglages.niveau;
@@ -323,7 +327,8 @@ const Expl = (() => {
         f.centre = CENTRE.some(s => b2.attackers(s, c).includes(m.to));
       }
       if (m.piece === 'p' && CENTRE.includes(m.to)) f.occupeCentre = true;
-      if (m.piece === 'q' && num <= 6 && !m.captured && !f.echec) f.dameTot = true;
+      /* une dame qui pare un échec ne « sort » pas : elle n'avait pas le choix du moment */
+      if (m.piece === 'q' && num <= 6 && !m.captured && !f.echec && !f.parade) f.dameTot = true;
       if (m.piece === 'k' && !f.roque) {
         const droits = fen.split(' ')[2] || '-';
         if (c === 'w' ? /[KQ]/.test(droits) : /[kq]/.test(droits)) f.roiBouge = true;
@@ -427,6 +432,9 @@ const Expl = (() => {
       verbes.push(sv.bouge ? tx('met {0} à l’abri', [PMs(sv.t, sv.sq)]) : tx('protège {0}', [PM(sv.t, sv.sq)]));
     }
     const seulParade = verbes.length === 1 && f.parade;
+    /* `utile` : rien plutôt qu'une phrase qui ne dit que le coup lui-même
+       (« place ton fou en d2 », « pare l'échec en déplaçant le roi »). */
+    if (o.utile && !f.developpe && (!verbes.length || (seulParade && f.parade === 'roi'))) return '';
     if (!verbes.length || seulParade) {
       const v = f.developpe ? tx('développe {0}', [PMs(f.piece, f.vers)]) + (f.centre ? tx(' vers le centre') : '')
         : f.piece === 'p' ? tx('avance {0} en {1}', [PMs('p', f.vers), f.vers])
@@ -499,19 +507,260 @@ const Expl = (() => {
     return { w: total('w'), b: total('b'), prisPar: { w: pris('w'), b: pris('b') } };
   }
 
+  /* ------------------------------------------------ les suites concrètes
+     Aux erreurs du joueur, le bilan calcule avec Stockfish la suite après le
+     coup joué (« a », depuis la position d'après, premier coup : la meilleure
+     réponse) et la suite après le meilleur coup (« b », depuis la position
+     d'avant, premier coup : le meilleur). Une suite va jusqu'à une position
+     calme : au moins `min` demi-coups, puis on s'arrête devant le premier
+     coup qui ne prend pas, ne donne pas échec et ne promeut pas, quand le
+     trait n'est pas en échec ; jamais plus de `max` demi-coups ni plus de
+     `recherches` recherches. outils/suites-moteur.py applique la même règle
+     avec Stockfish natif (cache du banc d'essai) : à garder égales.
+     Rien n'est cru sur parole : chaque coup est rejoué avec chess.js, une
+     suite s'arrête au premier coup illégal. */
+  const REGLE_SUITE = { min: 6, max: 10, recherches: 4 };
+  const VERSION_SUITES = 1;
+
+  /* Ajoute à `coups` (uci) les coups de `pv` tant que la règle le permet.
+     Rend { coups, fen (au bout), fini } : `fini` faux veut dire qu'une
+     recherche de plus depuis `fen` peut prolonger la suite. */
+  function etendreSuite(fen, coups, pv) {
+    const b = plateau(fen);
+    if (!b) return { coups: [], fen, fini: true };
+    const out = [];
+    for (const u of coups || []) { if (!jouer(b, u)) return { coups: out, fen: b.fen(), fini: true }; out.push(u); }
+    for (const u of pv || []) {
+      if (out.length >= REGLE_SUITE.max || b.isGameOver()) break;
+      const enEchec = b.isCheck();
+      const m = jouer(b, u);
+      if (!m) return { coups: out, fen: b.fen(), fini: true };
+      if (out.length >= REGLE_SUITE.min && !m.captured && !m.promotion && !b.isCheck() && !enEchec) {
+        b.undo();
+        return { coups: out, fen: b.fen(), fini: true };
+      }
+      out.push(u);
+    }
+    return { coups: out, fen: b.fen(), fini: out.length >= REGLE_SUITE.max || b.isGameOver() };
+  }
+
+  /* Rejoue une suite et compte le matériel pour `moi`, demi-coup par
+     demi-coup. `k` : le dernier demi-coup où le matériel change (−1 : jamais) ;
+     le solde, les pièces perdues et gagnées s'arrêtent là. Une promotion
+     compte comme un gain (la pièce moins le pion). */
+  function lireSuite(fen, ucis, moi) {
+    const b = plateau(fen);
+    const R = { fen, moi, coups: [], fens: [fen], soldes: [], k: -1, net: 0, perdus: [], gagnes: [], promos: [], mat: false };
+    if (!b || !ucis) return R;
+    let s = 0;
+    for (const u of ucis) {
+      const m = jouer(b, u);
+      if (!m) break;
+      let v = 0;
+      if (m.captured) v += PTS[m.captured];
+      if (m.promotion) v += PTS[m.promotion] - 1;
+      s += m.color === moi ? v : -v;
+      R.coups.push(m); R.fens.push(b.fen()); R.soldes.push(s);
+      if (v) R.k = R.coups.length - 1;
+    }
+    R.mat = b.isCheckmate();
+    for (const m of R.coups.slice(0, R.k + 1)) {
+      if (m.captured) (m.color === moi ? R.gagnes : R.perdus).push(m.captured);
+      if (m.promotion) R.promos.push(m);
+    }
+    R.net = R.k >= 0 ? R.soldes[R.k] : 0;
+    return R;
+  }
+  /* La pièce de `moi` qui est en `sq` au départ est-elle prise dans la suite
+     (rejouée par lireSuite) ? On la suit quand elle bouge. */
+  function priseDansSuite(L, sq, moi) {
+    let ou = sq;
+    for (const m of L.coups) {
+      if (m.color === moi && m.from === ou) ou = m.to;
+      else if (m.color !== moi && m.captured && (m.flags.includes('e') ? m.to[0] + m.from[1] : m.to) === ou) return true;
+    }
+    return false;
+  }
+
+  /* « ta tour contre son fou », « deux pions » : les échanges égaux s'annulent. */
+  const nombre = (k) => (k === 2 ? tx('deux') : k === 3 ? tx('trois') : String(k));
+  function piecesMots(ts, mien) {
+    const n = {};
+    for (const t of ts) n[t] = (n[t] || 0) + 1;
+    const mots = Object.entries(n).sort((a, b) => PTS[b[0]] - PTS[a[0]]).map(([t, k]) => {
+      if (k === 1) return nomDe(t, mien);
+      const x = nombre(k);
+      return t === 'p' ? tx('{0} pions', [x]) : t === 'n' ? tx('{0} cavaliers', [x]) : t === 'b' ? tx('{0} fous', [x])
+        : t === 'r' ? tx('{0} tours', [x]) : tx('{0} dames', [x]);
+    });
+    return liste(mots);
+  }
+  function simplifier(perdus, gagnes) {
+    const P = perdus.slice().sort((a, b) => PTS[b] - PTS[a]), G = gagnes.slice().sort((a, b) => PTS[b] - PTS[a]);
+    for (let i = P.length - 1; i >= 0; i--) {
+      const j = G.findIndex(t => PTS[t] === PTS[P[i]]);
+      if (j >= 0) { P.splice(i, 1); G.splice(j, 1); }
+    }
+    return { P, G };
+  }
+  /* Ce que la suite coûte au lecteur, en une proposition : « tu perds ta tour
+     contre son fou », « il fait une dame », « tu perds ton pion et il fait une
+     dame ». `enPlus` : ce que le coup joué avait pris. `mots` : le matériel
+     seul (« ta tour contre son fou »), pour les phrases qui ont leur verbe.
+     Une promotion n'est pas une pièce prise : sans elle, la phrase restait
+     sans complément (« tu perds contre son fou »). */
+  function perteDite(S, enPlus) {
+    const { P, G } = simplifier(S.perdus, S.gagnes.concat(enPlus || []));
+    const mots = !P.length ? '' : G.length ? tx('{0} contre {1}', [piecesMots(P, true), piecesMots(G, false)]) : piecesMots(P, true);
+    const pr = S.promos.filter(m => m.color !== S.moi)[0];
+    const promo = !pr ? '' : pr.promotion === 'q' ? tx('il fait une dame') : tx('il transforme son pion en {0}', [nom(pr.promotion)]);
+    const dit = mots && promo ? tx('tu perds {0} et {1}', [mots, promo]) : promo || (mots ? tx('tu perds {0}', [mots]) : '');
+    return { dit, mots, promo };
+  }
+  /* Ce que la bonne suite rapportait, verbe compris : « gagnait sa tour »,
+     « faisait une dame ». */
+  function gainDit(S, points) {
+    const { P, G } = simplifier(S.perdus, S.gagnes);
+    const mots = !G.length ? '' : P.length ? tx('{0} contre {1}', [piecesMots(G, false), piecesMots(P, true)]) : piecesMots(G, false);
+    const pr = S.promos.filter(m => m.color === S.moi)[0];
+    const promo = !pr ? '' : pr.promotion === 'q' ? tx('faisait une dame') : tx('transformait ton pion en {0}', [nom(pr.promotion)]);
+    if (mots && promo) return tx('gagnait {0} et {1}', [mots, promo]);
+    return promo || tx('gagnait {0}', [mots || npts(points)]);
+  }
+  /* Les promotions d'une suite, pour le compte affiché sous l'explication. */
+  const promosDe = (S) => ({ moi: S.promos.filter(m => m.color === S.moi).map(m => m.promotion),
+    lui: S.promos.filter(m => m.color !== S.moi).map(m => m.promotion) });
+  /* La suite en notation, du demi-coup `de` au demi-coup `n` inclus :
+     « 21…Cxd4 22.Txd4 Fxc3 », le numéro seulement au premier coup et aux
+     coups blancs. */
+  function suiteTxt(L, n, cls, de) {
+    const out = [];
+    for (let i = de || 0; i <= n && i < L.coups.length; i++) {
+      const { n: num, c } = numero(L.fens[i]);
+      const san = frs(L.coups[i].san);
+      out.push(c === 'w' ? num + '.' + san : (i === (de || 0) ? num + '…' + san : san));
+    }
+    return `<span class="mv suite${cls ? ' ' + cls : ''}">${out.join(' ')}</span>`;
+  }
+
+  /* Après la réponse adverse, s'il pouvait rejouer : a-t-il un mat en un ?
+     (on passe le trait, sans prise en passant). Rend le coup (SAN) ou null. */
+  function menaceDeMat(fen, adv) {
+    const f = fen.split(' ');
+    if (f[1] === adv) return null;
+    const b0 = plateau(fen);
+    if (!b0 || b0.isCheck()) return null;            // un échec n'est pas une menace : il se pare tout de suite
+    f[1] = adv; f[3] = '-';
+    const b = plateau(f.join(' '));
+    if (!b) return null;
+    for (const m of b.moves({ verbose: true })) {
+      b.move(m);
+      const mat = b.isCheckmate(), apres = b.fen();
+      b.undo();
+      if (mat) return Object.assign({}, m, { fenMat: apres });
+    }
+    return null;
+  }
+
+  /* Le coup joué quitte une case qui fermait la ligne d'une pièce adverse à
+     longue portée, et la suite se sert de cette ligne : cette pièce y passe
+     dans la suite, ou elle soutient le mat menacé sur une case qu'elle voit
+     maintenant. */
+  function ligneOuverte(f, L, menace) {
+    const b2 = plateau(f.fen2); if (!b2) return null;
+    const adv = autre(f.c);
+    for (const x of pieces(b2, adv)) {
+      if (!DIRS[x.type]) continue;
+      for (const [dx, dy] of DIRS[x.type]) {
+        let cx = fx(x.square) + dx, cy = ry(x.square) + dy, passe = false;
+        const vues = [];
+        while (cx >= 0 && cx < 8 && cy >= 0 && cy < 8) {
+          const sq = caseDe(cx, cy);
+          if (passe) vues.push(sq);
+          if (sq === f.de) passe = true;
+          else if (b2.get(sq)) break;
+          cx += dx; cy += dy;
+        }
+        if (!passe || !vues.length) continue;
+        const passeLa = L.coups.some(m => m.color === adv && m.from === x.square && vues.includes(m.to));
+        const soutient = menace && vues.includes(menace.to) && plateau(menace.fenMat).attackers(menace.to, adv).includes(x.square);
+        if (!passeLa && !soutient) continue;
+        const sens = dx === 0 ? 'colonne' : dy === 0 ? 'rangee' : 'diagonale';
+        return { t: x.type, sq: x.square, sens, vues };
+      }
+    }
+    return null;
+  }
+
+  /* Le défenseur détourné, dans la suite après ton coup :
+     - tu reprends avec une pièce qui gardait une autre de tes pièces, et
+       l'adversaire prend celle-ci au coup suivant ;
+     - ou tu ne reprends pas, parce que la seule pièce qui pouvait reprendre
+       garde une autre pièce qui tomberait (vérifié en jouant la reprise et
+       en comptant l'échange sur la pièce découverte). */
+  function defenseurDetourne(L, moi) {
+    for (let j = 1; j + 1 < L.coups.length && j <= 5; j += 2) {
+      const m = L.coups[j], r = L.coups[j + 1];
+      if (m.color !== moi || !m.captured || !r.captured || r.to === m.to) continue;
+      const b = plateau(L.fens[j]);
+      if (b && b.get(r.to) && b.get(r.to).color === moi && b.attackers(r.to, moi).includes(m.from)) {
+        return { type: 'reprise', defenseur: { t: m.piece, sq: m.from }, garde: { t: r.captured, sq: r.to }, j };
+      }
+    }
+    const m0 = L.coups[0], m1 = L.coups[1];
+    if (m0 && m0.captured && m0.color !== moi && m0.captured !== 'p' && !(m1 && m1.to === m0.to && m1.captured)) {
+      const b = plateau(L.fens[1]); if (!b) return null;
+      const avant = new Set(enPriseX(L.fens[1], moi).filter(PIECE).map(x => x.sq));
+      for (const s of b.attackers(m0.to, moi)) {
+        const p = b.get(s);
+        if (p.type === 'k') continue;
+        const b2 = plateau(L.fens[1]);
+        if (!jouer(b2, s + m0.to)) continue;
+        if (see(b2.fen(), m0.to, autre(moi)) > 0) continue;        // la reprise elle-même perd : c'est un autre motif
+        const garde = enPriseX(b2.fen(), moi).filter(PIECE)
+          .filter(x => !avant.has(x.sq) && x.sq !== m0.to && b.attackers(x.sq, moi).includes(s))
+          .sort((a, c) => c.gain - a.gain)[0];
+        if (garde) return { type: 'bloque', defenseur: { t: p.type, sq: s }, garde: { t: garde.t, sq: garde.sq } };
+      }
+    }
+    return null;
+  }
+
   /* ------------------------------------------------ pourquoi c'est faux
      d : { fen, uci, san, couleur, lecteur, evalAvant, evalApres (pdv du
      joueur), perte, meilleur (uci), punition (uci : meilleure réponse),
-     prec (coup d'avant, objet chess.js) }.
-     Renvoie { type, html, cases: {sq: classe}, fleches: [[uci, couleur]] }. */
+     prec (coup d'avant, objet chess.js), precFen, suite ({ a: [uci], b:
+     [uci] } ou null) }.
+     Renvoie { type, html, corps, conseil, cases: {sq: classe}, fleches:
+     [[uci, couleur]], leger, long, montre }. `corps` dit ce qui se passe et
+     pourquoi ; `conseil` dit ce qu'il fallait regarder (le modèle ne le
+     répète pas dans une même partie) ; html = corps + conseil. `montre` :
+     la suite à dessiner ({ cote: 'a'|'b', fen, coups: [uci], perdus,
+     gagnes }). `leger` : une seule ligne, la position reste largement
+     gagnante ; `long` : la perte arrive tard dans la suite, sans reproche. */
   function diagnostic(d) {
     const r0 = diagnostic0(d);
-    if (r0) r0.corps = r0.html;
-    if (r0 && d.evalApres >= 400 && d.evalApres < 9000 && r0.type !== 'moins_precis' && !/^mat/.test(r0.type)) {
-      const mien = d.couleur === d.lecteur;
-      r0.html = (mien ? tx('Tu restes largement devant ({0}), mais tu laisses filer une partie de l’avantage. ', [evalChiffre(d.evalApres)])
-        : tx('Il reste largement devant ({0}), mais il laisse filer une partie de l’avantage. ', [evalChiffre(d.evalApres)])) + r0.html;
+    if (!r0) return r0;
+    const mien = d.couleur === d.lecteur;
+    if (d.evalApres >= 500 && d.evalApres < 9000 && d.evalAvant < 9000 && !/^mat/.test(r0.type)) {
+      /* Encore largement gagnant : pas de leçon, une ligne. */
+      const best = d.meilleur ? sanDe(d.fen, d.meilleur) : null;
+      r0.leger = true;
+      r0.long = false;
+      /* une prise simple se dit en passant : « il prend son pion a7 gratuitement » */
+      const rb = d.meilleur ? analyserCoup(d.fen, d.meilleur, d.prec) : null;
+      const prise = rb && rb.capture && !rb.roque ? phraseCoup(rb, { lecteur: d.lecteur, sujet: '', verbes: true, utile: true }) : '';
+      r0.corps = (mien ? tx('Tu gagnes toujours largement ({0}).', [evalChiffre(d.evalApres)])
+        : tx('Il gagne toujours largement ({0}).', [evalChiffre(d.evalApres)]))
+        + (!best ? '' : prise ? ' ' + tx('{0} était plus fort{1}.', [mvTxt(d.fen, best, 'good'), tx(' : il {0}', [prise])])
+          : ' ' + tx('{0} allait plus vite.', [mvTxt(d.fen, best, 'good')]));
+      r0.conseil = '';
+      r0.fleches = d.meilleur ? [[d.meilleur, 'bon']] : [];
+      r0.montre = null;
     }
+    if (!mien) r0.conseil = '';
+    if (r0.conseil) r0.conseil = `<span class="conseil">${r0.conseil}</span>`;
+    r0.html = r0.corps + (r0.conseil ? ' ' + r0.conseil : '');
     return r0;
   }
   function diagnostic0(d) {
@@ -522,31 +771,74 @@ const Expl = (() => {
     const f = analyserCoup(d.fen, d.uci || d.san, d.prec);
     if (!f) return null;
     const apres = f.fen2;
-    const out = { type: 'autre', html: '', cases: {}, fleches: [] };
+    const out = { type: 'autre', corps: '', conseil: '', cases: {}, fleches: [], leger: false, long: false, montre: null };
     const motMat = (n) => (n === 1 ? tx('un mat en un coup') : tx('un mat forcé en {0} coups', [n]));
+    const fin = (corps, conseil) => { out.corps = corps; out.conseil = conseil || ''; return out; };
+
+    /* Les suites, rejouées. A : après ton coup ; B : après le meilleur. Ce
+       que ton coup a pris compte dans A. */
+    const sA = mien && d.suite && d.suite.a && d.suite.a.length ? lireSuite(apres, d.suite.a, c) : null;
+    const sB = mien && d.suite && d.suite.b && d.suite.b.length ? lireSuite(d.fen, d.suite.b, c) : null;
+    const pris0 = (f.capture ? PTS[f.capture.t] : 0) + (f.promo ? PTS[f.promo] - 1 : 0);
+    const totA = sA ? pris0 + sA.net : null, totB = sB ? sB.net : null;
 
     /* mat raté */
     if (d.evalAvant >= 9000 && !(d.evalApres >= 9000)) {
       const n = 10000 - d.evalAvant;
       const best = d.meilleur ? sanDe(d.fen, d.meilleur) : null;
       out.type = n === 1 ? 'mat1_rate' : (n >= niveauJoueur().matLong ? 'mat_long_rate' : 'mat_rate');
-      out.html = T(tx('Tu avais {0}', [motMat(n)]), tx('Il avait {0}', [motMat(n)]))
-        + (best ? tx(', qui commençait par {0}', [mvTxt(d.fen, best, 'good')]) : '') + '. '
-        + (n >= niveauJoueur().matLong ? tx('Un mat aussi long n’est pas attendu à ton niveau : on ne le compte pas comme une gaffe.')
-          : tx('Quand le roi adverse est exposé, cherche d’abord les échecs.'));
-      return out;
+      if (d.meilleur) out.fleches.push([d.meilleur, 'bon']);
+      return fin(T(tx('Tu avais {0}', [motMat(n)]), tx('Il avait {0}', [motMat(n)]))
+        + (best ? tx(', qui commençait par {0}', [mvTxt(d.fen, best, 'good')]) : '') + '.'
+        + (n >= niveauJoueur().matLong ? ' ' + tx('Un mat aussi long n’est pas attendu à ton niveau : on ne le compte pas comme une gaffe.') : ''),
+      n >= niveauJoueur().matLong ? '' : tx('Quand le roi adverse est exposé, cherche d’abord les échecs.'));
     }
+    /* Les mécanismes lus dans la suite A : une menace de mat créée par la
+       réponse, une ligne que ton coup ouvre. */
+    const menace = sA && sA.coups[0] ? menaceDeMat(sA.fens[1], adv) : null;
+    const ligne = sA ? ligneOuverte(f, sA, menace) : null;
+    const phraseLigne = () => (ligne ? ' ' + G(f.piece, '{0} fermait {1} de {2} : en partant, il l’ouvre.',
+      '{0} fermait {1} de {2} : en partant, elle l’ouvre.', [maj(PM(f.piece, f.de)),
+        ligne.sens === 'colonne' ? tx('la colonne') : ligne.sens === 'rangee' ? tx('la rangée') : tx('la diagonale'),
+        PA(ligne.t, ligne.sq)]) : '');
+    const montrerA = (n) => {
+      if (!sA) return;
+      const k = Math.max(0, Math.min(sA.coups.length - 1, n));
+      out.montre = { cote: 'a', fen: apres, coups: sA.coups.slice(0, k + 1).map(uciDe), perdus: sA.perdus, gagnes: sA.gagnes, promos: promosDe(sA) };
+    };
     /* mat encaissé */
     if (d.evalApres <= -9000) {
       const n = 10000 + d.evalApres;
       const pun = d.punition ? sanDe(apres, d.punition) : null;
       out.type = n <= 1 ? 'mat1_encaisse' : 'mat_encaisse';
-      out.html = T(tx('Ton coup permet {0}', [motMat(Math.max(1, n))]), tx('Son coup permet {0}', [motMat(Math.max(1, n))]))
-        + (pun ? (n > 1 ? tx(', qui commence par {0}', [mvTxt(apres, pun, 'bad')]) : tx(' : {0}', [mvTxt(apres, pun, 'bad')])) : '') + '. '
-        + T(tx('Avant de jouer, regarde les échecs que l’adversaire peut donner, surtout près de ton roi.'),
-          tx('Il n’a pas regardé les échecs que tu pouvais donner.'));
       if (d.punition) out.fleches.push([d.punition, 'menace']);
-      return out;
+      let corps = T(tx('Ton coup permet {0}', [motMat(Math.max(1, n))]), tx('Son coup permet {0}', [motMat(Math.max(1, n))]))
+        + (pun ? (n > 1 ? tx(', qui commence par {0}', [mvTxt(apres, pun, 'bad')]) : tx(' : {0}', [mvTxt(apres, pun, 'bad')])) : '') + '.';
+      if (n > 1 && menace && sA) {
+        corps += ' ' + tx('{0} menace {1} en {2}.', [mvTxt(apres, sA.coups[0].san, 'bad'), terme('mat'), `<span class="mv bad">${frs(menace.san)}</span>`]);
+        montrerA(Math.min(3, sA.coups.length - 1));
+      }
+      corps += phraseLigne();
+      return fin(corps, T(tx('Avant de jouer, regarde les échecs que l’adversaire peut donner, surtout près de ton roi.'), ''));
+    }
+    /* La reprise oubliée : son coup venait de prendre une de tes pièces, et
+       le meilleur coup la reprenait. */
+    if (d.meilleur && d.prec && d.prec.captured && d.prec.color === adv) {
+      const r = analyserCoup(d.fen, d.meilleur, d.prec);
+      const repris = f.capture && f.capture.reprise;
+      if (r && r.capture && r.capture.reprise && r.capture.net >= 100 && !repris) {
+        out.type = 'reprise_oubliee';
+        out.cases[r.capture.sq] = 'cible';
+        out.fleches.push([d.meilleur, 'bon']);
+        let corps = tx('{0} venait de prendre {1} : {2} reprenait {3}.', [
+          d.precFen ? mvTxt(d.precFen, d.prec.san, 'bad') : PA(d.prec.piece, d.prec.to),
+          PM(d.prec.captured, d.prec.to), mvTxt(d.fen, r.san, 'good'), PA(r.capture.t, r.capture.sq)]);
+        if (sA && totA < 0 && sA.k >= 0 && sA.coups[0] && sA.coups[0].captured && sA.coups[0].to !== r.capture.sq) {
+          corps += ' ' + T(tx('Après ton coup, {0}', [phraseCoup(analyserCoup(apres, uciDe(sA.coups[0]), f.m), { lecteur: L, sujet: mvTxt(apres, sA.coups[0].san, 'bad'), court: true })]), '');
+          montrerA(0);
+        }
+        return fin(corps.trim(), tx('Quand l’adversaire vient de prendre, regarde d’abord si tu peux reprendre.'));
+      }
     }
     /* prise mal comptée */
     if (f.capture && f.capture.net <= -100 && !f.capture.reprise) {
@@ -555,23 +847,36 @@ const Expl = (() => {
       const rep = fo.attaquants[0];
       out.type = 'prise_mal_comptee';
       const avec = [PA(f.capture.t, f.capture.sq), pc(f.piece, f.vers, c, L, { sansCase: true }), f.vers];
-      out.html = T(tx('Tu prends {0} avec {1}, mais la case {2} est défendue', avec),
-        tx('Il prend {0} avec {1}, mais la case {2} est défendue', avec))
-        + (rep ? tx(' par {0}', [PA(rep.t, rep.sq)]) : '') + '. '
-        + T(tx('Tu perds {0} pour en prendre {1}. ', [npts(PTS[f.piece]), PTS[f.capture.t]]),
-          tx('Il perd {0} pour en prendre {1}. ', [npts(PTS[f.piece]), PTS[f.capture.t]]))
-        + T(tx('Avant de prendre, compte : qui peut reprendre ?'), '');
       out.cases[f.vers] = 'att';
       if (rep) { out.cases[rep.sq] = 'att'; out.fleches.push([rep.sq + f.vers, 'menace']); }
-      return out;
+      return fin(T(tx('Tu prends {0} avec {1}, mais la case {2} est défendue', avec),
+        tx('Il prend {0} avec {1}, mais la case {2} est défendue', avec))
+        + (rep ? tx(' par {0}', [PA(rep.t, rep.sq)]) : '') + '. '
+        + T(tx('Tu perds {0} pour en prendre {1}.', [npts(PTS[f.piece]), PTS[f.capture.t]]),
+          tx('Il perd {0} pour en prendre {1}.', [npts(PTS[f.piece]), PTS[f.capture.t]])),
+      tx('Avant de prendre, compte : qui peut reprendre ?'));
     }
     /* Ce que le meilleur coup laisse aussi en prise n'est pas une faute :
-       la position l'exige (même règle que la typologie des gaffes). */
-    const exigees = new Set();
+       la position l'exige (même règle que la typologie des gaffes). Quand la
+       suite du meilleur coup est connue, on vérifie : une pièce que cette
+       suite ne perd pas était tenue (clouage, coup intermédiaire…), et la
+       laisser est bien une faute. */
+    const exigees = new Set(), tenues = new Set();
     if (d.meilleur) {
       const bm = plateau(d.fen); const mm = jouer(bm, d.meilleur);
-      if (mm) for (const z of enPriseX(bm.fen(), c)) exigees.add(z.sq);
+      if (mm) {
+        for (const z of enPriseX(bm.fen(), c)) {
+          const depart = z.sq === mm.to ? mm.from : z.sq;
+          if (sB && !priseDansSuite(sB, depart, c)) tenues.add(depart === f.de ? f.vers : depart);
+          else exigees.add(z.sq);
+        }
+      }
     }
+    const tient = (x) => {
+      if (!tenues.has(x.sq) || !sB) return '';
+      return ' ' + G(x.t, 'Avec {0}, il ne se perdait pas : {1}.', 'Avec {0}, elle ne se perdait pas : {1}.',
+        [mvTxt(d.fen, sB.coups[0].san, 'good'), suiteTxt(sB, Math.min(2, sB.coups.length - 1))]);
+    };
     const nous = (l) => l.filter(x => !exigees.has(x.sq));
     const av = nous(enPriseX(d.fen, c)).filter(PERD);
     const ap = nous(enPriseX(apres, c)).filter(PERD);
@@ -603,11 +908,18 @@ const Expl = (() => {
       return s;
     };
     /* Une pièce « offerte » n'est pas une pièce oubliée : si le coup crée
-       une menace qui vaut au moins autant (échec, attaque sur la dame…),
-       la prendre coûte plus cher à l'adversaire. */
+       une menace qui vaut au moins autant (attaque sur la dame…), la
+       prendre coûte plus cher à l'adversaire. Un échec ne compense que si
+       la suite le confirme : la pièce n'y est pas prise. Suite inconnue :
+       on garde la règle statique. */
     const compensation = Math.max(0, ...f.menaces.map(x => (x.t === 'k' ? 99999 : V(x.t))));
-    const offerte = (x) => compensation >= V(x.t)
-      || (x.sq === f.vers && f.capture && V(f.capture.t) >= V(x.t) - 50);    // un échange, pas un oubli
+    const compSansEchec = Math.max(0, ...f.menaces.filter(x => x.t !== 'k').map(x => V(x.t)));
+    const offerte = (x) => {
+      if (x.sq === f.vers && f.capture && V(f.capture.t) >= V(x.t) - 50) return true;    // un échange, pas un oubli
+      if (compSansEchec >= V(x.t)) return true;
+      if (compensation >= V(x.t)) return sA ? !priseDansSuite(sA, x.sq, c) : true;
+      return false;
+    };
     while (pieceAp.length && offerte(pieceAp[0])) pieceAp.shift();
     /* Le coup a une vraie idée et la position reste gagnante : ce n'est
        pas une faute, juste moins précis que le premier choix du moteur. */
@@ -617,11 +929,10 @@ const Expl = (() => {
     if (d.evalApres >= 300 && tactique(f) && !pieceAp.length) {
       const best = d.meilleur ? sanDe(d.fen, d.meilleur) : null;
       out.type = 'moins_precis';
-      out.html = T(tx('Ton coup a une vraie idée, et tu restes largement devant ({0} pour toi). ', [evalChiffre(d.evalApres)]),
-        tx('Son coup a une vraie idée, et il reste largement devant ({0} pour lui). ', [evalChiffre(d.evalApres)]))
-        + (best ? tx('{0} était seulement un peu plus fort ({1}).', [mvTxt(d.fen, best, 'good'), evalChiffre(d.evalAvant)]) : '');
       if (d.meilleur) out.fleches.push([d.meilleur, 'bon']);
-      return out;
+      return fin(T(tx('Ton coup a une vraie idée, et tu restes largement devant ({0} pour toi).', [evalChiffre(d.evalApres)]),
+        tx('Son coup a une vraie idée, et il reste largement devant ({0} pour lui).', [evalChiffre(d.evalApres)]))
+        + (best ? ' ' + tx('{0} était seulement un peu plus fort ({1}).', [mvTxt(d.fen, best, 'good'), evalChiffre(d.evalAvant)]) : ''));
     }
     if (pieceAp.length) {
       const x = pieceAp[0];
@@ -631,51 +942,54 @@ const Expl = (() => {
         const bouge = x.sq === f.vers;
         const fo = decrireForces(bb, x, true);
         const laisse = [PM(x.t, x.sq), terme('en prise'), fo];
-        out.html = bouge
+        return fin((bouge
           ? G(x.t, '{0} se pose en {1}, une case où il est {2}.', '{0} se pose en {1}, une case où elle est {2}.',
             [maj(pc(x.t, x.sq, c, L, { sansCase: true })), x.sq, fo])
           : T(G(x.t, 'Ton coup laisse {0} {1} : il est {2}.', 'Ton coup laisse {0} {1} : elle est {2}.', laisse),
-            G(x.t, 'Son coup laisse {0} {1} : il est {2}.', 'Son coup laisse {0} {1} : elle est {2}.', laisse));
-        out.html += ' ' + T(tx('Avant de lâcher une pièce, regarde si la case est attaquée, et par quoi.'),
-          G(x.t, 'Tu peux le prendre.', 'Tu peux la prendre.'));
-      } else if (x.sq === f.vers) {
+            G(x.t, 'Son coup laisse {0} {1} : il est {2}.', 'Son coup laisse {0} {1} : elle est {2}.', laisse)))
+          + tient(x) + (mien ? '' : ' ' + G(x.t, 'Tu peux le prendre.', 'Tu peux la prendre.')),
+        tx('Avant de lâcher une pièce, regarde si la case est attaquée, et par quoi.'));
+      }
+      if (x.sq === f.vers) {
         /* la pièce attaquée a fui… sur une autre case attaquée */
         out.type = 'laisse_en_prise';
         const xAv = av.find(y => y.sq === f.de) || x;
         const atAv = forces(plateau(d.fen), f.de).attaquants[0];
-        out.html = tx('{0} était {1}', [maj(PM(xAv.t, f.de)), accord(x.t, 'attaqué')])
+        return fin(tx('{0} était {1}', [maj(PM(xAv.t, f.de)), accord(x.t, 'attaqué')])
           + (atAv ? tx(' par {0}', [PA(atAv.t, atAv.sq)]) : '')
-          + G(x.t, '. En fuyant, il se pose en {0}, une case où il est {1}. ',
-            '. En fuyant, elle se pose en {0}, une case où elle est {1}. ', [x.sq, decrireForces(bb, x, true)])
-          + T(tx('Quand tu sauves une pièce, vérifie que sa nouvelle case est sûre.'), G(x.t, 'Tu peux le prendre.', 'Tu peux la prendre.'));
-      } else {
-        out.type = 'deja_en_prise';
-        const bAv = plateau(d.fen);
-        const xAv = av.find(y => (y.sq === f.de ? f.vers : y.sq) === x.sq) || x;
-        let depuis = '';
-        if (d.prec && d.precFen && d.prec.color === adv) {
-          const ap0 = plateau(d.fen);
-          const atts = ap0 ? ap0.attackers(xAv.sq, adv) : [];
-          if (atts.includes(d.prec.to) || atts.some(a => entre(a, d.prec.from, xAv.sq))) {
-            depuis = T(tx('depuis son coup {0}', [mvTxt(d.precFen, d.prec.san)]), tx('depuis ton coup {0}', [mvTxt(d.precFen, d.prec.san)]));
-          }
-        }
-        out.html = tx('{0} était déjà {1}. ', [maj(PM(xAv.t, xAv.sq)), decrireForces(bAv, xAv, false, depuis)])
-          + T(G(xAv.t, 'Ton coup ne le sauve pas. ', 'Ton coup ne la sauve pas. '), G(xAv.t, 'Son coup ne le sauve pas. ', 'Son coup ne la sauve pas. '))
-          + T(tx('Avant chaque coup, regarde ce que le dernier coup de l’adversaire attaque.'), G(xAv.t, 'Tu peux le prendre.', 'Tu peux la prendre.'));
+          + G(x.t, '. En fuyant, il se pose en {0}, une case où il est {1}.',
+            '. En fuyant, elle se pose en {0}, une case où elle est {1}.', [x.sq, decrireForces(bb, x, true)])
+          + (mien ? '' : ' ' + G(x.t, 'Tu peux le prendre.', 'Tu peux la prendre.')),
+        tx('Quand tu sauves une pièce, vérifie que sa nouvelle case est sûre.'));
       }
-      return out;
+      out.type = 'deja_en_prise';
+      const bAv = plateau(d.fen);
+      const xAv = av.find(y => (y.sq === f.de ? f.vers : y.sq) === x.sq) || x;
+      let depuis = '';
+      if (d.prec && d.precFen && d.prec.color === adv) {
+        const ap0 = plateau(d.fen);
+        const atts = ap0 ? ap0.attackers(xAv.sq, adv) : [];
+        if (atts.includes(d.prec.to) || atts.some(a => entre(a, d.prec.from, xAv.sq))) {
+          depuis = T(tx('depuis son coup {0}', [mvTxt(d.precFen, d.prec.san)]), tx('depuis ton coup {0}', [mvTxt(d.precFen, d.prec.san)]));
+        }
+      }
+      return fin(tx('{0} était déjà {1}.', [maj(PM(xAv.t, xAv.sq)), decrireForces(bAv, xAv, false, depuis)]) + ' '
+        + T(G(xAv.t, 'Ton coup ne le sauve pas.', 'Ton coup ne la sauve pas.'), G(xAv.t, 'Son coup ne le sauve pas.', 'Son coup ne la sauve pas.'))
+        + tient(xAv) + (mien ? '' : ' ' + G(xAv.t, 'Tu peux le prendre.', 'Tu peux la prendre.')),
+      tx('Avant chaque coup, regarde ce que le dernier coup de l’adversaire attaque.'));
     }
     /* Une pièce déjà attaquée que même le meilleur coup ne sauvait pas : ce
-       n'est pas elle la faute, mais elle est perdue quand même — on le dit
-       avant d'expliquer ce qu'il y avait de mieux à faire. */
-    let avantPropos = '', pieceAP = null;
+       n'est pas elle la faute. On ne dit « perdue de toute façon » que si
+       la suite du meilleur coup la perd vraiment ; sans suite, on dit
+       seulement qu'elle était attaquée. */
+    let avantPropos = '', pieceAP = null, perdueQuandMeme = false;
     {
       const avBrut = enPriseX(d.fen, c).filter(PIECE);
       const apBrut = new Set(enPriseX(apres, c).filter(PIECE).map(x => x.sq));
       const x = avBrut.find(y => exigees.has(y.sq) && apBrut.has(y.sq === f.de ? f.vers : y.sq));
       if (x) {
         pieceAP = x;
+        perdueQuandMeme = !!(sB && priseDansSuite(sB, x.sq, c));
         const fo = forces(plateau(d.fen), x.sq);
         const at = fo.attaquants[0];
         avantPropos = tx('{0} était {1}', [maj(PM(x.t, x.sq)), accord(x.t, 'attaqué')])
@@ -691,26 +1005,22 @@ const Expl = (() => {
       if (r && r.capture && r.capture.net >= 90 && !r.capture.reprise) {
         const gratuit = r.capture.rendu === 0;
         out.type = gratuit && r.capture.t !== 'p' ? 'gratuit_rate' : 'prise_ratee';
-        out.html = avantPropos + tx('{0} était {1} : ', [maj(PA(r.capture.t, r.capture.sq)),
-          gratuit ? terme('gratuit', accord(r.capture.t, 'gratuit')) : tx('à prendre')])
-          + `${mvTxt(d.fen, r.san, 'good')} ${gratuit ? G(r.capture.t, 'le prenait sans contrepartie', 'la prenait sans contrepartie')
-            : tx('gagnait {0} après les échanges', [npts(Math.round(r.capture.net / 100))])}. `
-          + T(tx('À chaque coup, cherche les pièces adverses qui ne sont pas défendues.'), '');
         out.cases[r.capture.sq] = 'cible';
         out.fleches.push([d.meilleur, 'bon']);
-        return out;
+        return fin(avantPropos + tx('{0} était {1} : ', [maj(PA(r.capture.t, r.capture.sq)),
+          gratuit ? terme('gratuit', accord(r.capture.t, 'gratuit')) : tx('à prendre')])
+          + `${mvTxt(d.fen, r.san, 'good')} ${gratuit ? G(r.capture.t, 'le prenait sans contrepartie', 'la prenait sans contrepartie')
+            : tx('gagnait {0} après les échanges', [npts(Math.round(r.capture.net / 100))])}.`,
+        tx('À chaque coup, cherche les pièces adverses qui ne sont pas défendues.'));
       }
-      if (r && (r.mat || r.fourchette || r.decouvertes.some(x => V(x.t) >= 300)
-          || r.clouages.some(k => r.menaces.some(x => x.sq === k.cloue.sq)) || r.enfilades.length
-          || (r.echec && r.menaces.some(x => x.t !== 'k' && x.t !== 'p')))) {
+      if (tactique(r)) {
         out.type = 'occasion';
-        out.html = avantPropos
+        out.fleches.push([d.meilleur, 'bon']);
+        return fin(avantPropos
           + (avantPropos ? G(pieceAP.t, 'Il y avait mieux que le sauver : ', 'Il y avait mieux que la sauver : ')
             : T(tx('Tu avais une {0} : ', [terme('tactique', tx('combinaison'))]), tx('Il avait une {0} : ', [terme('tactique', tx('combinaison'))])))
-          + phraseCoup(r, { lecteur: L, sujet: mvTxt(d.fen, r.san, 'good'), court: true })
-          + ' ' + T(tx('Avant un coup tranquille, passe en revue les échecs, les prises et les attaques.'), '');
-        out.fleches.push([d.meilleur, 'bon']);
-        return out;
+          + phraseCoup(r, { lecteur: L, sujet: mvTxt(d.fen, r.san, 'good'), court: true }),
+        tx('Avant un coup tranquille, passe en revue les échecs, les prises et les attaques.'));
       }
     }
     /* rien ne pend tout de suite : et après la meilleure réponse ? */
@@ -723,57 +1033,166 @@ const Expl = (() => {
             || r.clouages.some(k => r.menaces.some(x => x.sq === k.cloue.sq)) || r.enfilades.length
             || (perdus.length && r.echec)) {
           out.type = 'piece_perdue_apres';
-          out.html = avantPropos + T(tx('Après ton coup, '), tx('Après son coup, '))
-            + phraseCoup(r, { lecteur: L, sujet: mvTxt(apres, r.san, 'bad'), court: true })
-            + (mien ? tx(' Avant de jouer, regarde la meilleure réponse de l’adversaire : ses échecs, ses prises, ses attaques.') : '');
           out.fleches.push([d.punition, 'menace']);
           for (const x of r.menaces) out.cases[x.sq] = 'cible';
-          return out;
+          if (sA && totA < 0) montrerA(sA.k);
+          return fin(avantPropos + T(tx('Après ton coup, '), tx('Après son coup, '))
+            + phraseCoup(r, { lecteur: L, sujet: mvTxt(apres, r.san, 'bad'), court: true }),
+          tx('Avant de jouer, regarde la meilleure réponse de l’adversaire : ses échecs, ses prises, ses attaques.'));
         }
       }
     }
-    if (ap.length) {
-      const x = ap[0];
-      out.type = 'pion_en_prise';
-      const laisse = [PM(x.t, x.sq), terme('en prise')];
-      out.html = avantPropos + T(
-        G(x.t, 'Ton coup laisse {0} {1} : l’adversaire peut le prendre sans rien rendre.',
-          'Ton coup laisse {0} {1} : l’adversaire peut la prendre sans rien rendre.', laisse),
-        G(x.t, 'Son coup laisse {0} {1} : tu peux le prendre sans rien rendre.',
-          'Son coup laisse {0} {1} : tu peux la prendre sans rien rendre.', laisse));
-      out.cases[x.sq] = 'cible';
-      return out;
+    /* Les suites : ce que ton coup perd, ce que le meilleur gagnait. Pour une
+       gaffe, un pion ne suffit pas à l'expliquer. */
+    const seuil = d.perte >= 300 ? 2 : 1;
+    const ecart = sA && sB ? totB - totA : null;
+    const longue = (n) => n >= niveauJoueur().suiteLongue;
+    if (sA && sB && ecart >= seuil && totA <= -seuil) {
+      const nAdv = Math.floor(sA.k / 2) + 1;
+      const premier = sA.coups[0];
+      const p0 = premier ? mvTxt(apres, premier.san, 'bad') : '';
+      const dd = defenseurDetourne(sA, c);
+      let corps, type = 'perte_suite', conseil = tx('Avant de jouer, regarde la meilleure réponse de l’adversaire : ses échecs, ses prises, ses attaques.');
+      const cout = perteDite(sA, f.capture ? [f.capture.t] : []);
+      const perte = cout.dit || tx('tu perds {0}', [npts(-totA)]);
+      const quand = nAdv <= 1 ? tx('Tout de suite, {0}', [perte]) : tx('En {0} coups, {1}', [nAdv, perte]);
+      /* un seul coup qui prend : la phrase du coup le dit déjà */
+      const detail = sA.k >= 1 ? ' ' + tx('{0} : {1}.', [quand, suiteTxt(sA, sA.k, '')]) : '';
+      if (menace) {
+        type = 'menace_mat';
+        corps = tx('Après ton coup, {0} menace {1} en {2}.', [p0, terme('mat'), `<span class="mv bad">${frs(menace.san)}</span>`])
+          + ' ' + (cout.promo && !cout.mots ? tx('Pendant que tu pares, {0} : {1}.', [cout.promo, suiteTxt(sA, Math.max(1, sA.k), '', 1)])
+            : tx('La parade te coûte {0} : {1}.', [cout.mots || npts(-totA), suiteTxt(sA, Math.max(1, sA.k), '', 1)]));
+        conseil = tx('Après chaque coup, demande-toi : quelle menace mon coup permet-il ? Un mat ?');
+      } else {
+        const f0 = analyserCoup(apres, uciDe(premier), f.m);
+        /* une reprise impossible : la prise n'est pas un échange */
+        corps = dd && dd.type === 'bloque'
+          ? tx('Après ton coup, {0} prend {1}.', [p0, PM(premier.captured, premier.to)])
+          : tx('Après ton coup, {0}', [phraseCoup(f0, { lecteur: L, sujet: p0, court: true })]);
+        if (dd) {
+          type = 'defenseur_detourne';
+          corps += ' ' + (dd.type === 'reprise'
+            ? G(dd.garde.t, '{0} reprend, mais {1} n’est plus gardé : {2}.', '{0} reprend, mais {1} n’est plus gardée : {2}.',
+              [maj(PM(dd.defenseur.t, dd.defenseur.sq)), PM(dd.garde.t, dd.garde.sq), mvTxt(sA.fens[dd.j + 1], sA.coups[dd.j + 1].san, 'bad')])
+            : G(dd.defenseur.t, 'Tu ne peux pas reprendre avec {0} : il garde {1}.', 'Tu ne peux pas reprendre avec {0} : elle garde {1}.',
+              [PM(dd.defenseur.t, dd.defenseur.sq), PM(dd.garde.t, dd.garde.sq)]));
+          conseil = tx('Avant de compter sur une reprise, regarde ce que ta pièce garde déjà.');
+        } else if (ligne) {
+          type = 'ligne_ouverte';
+          conseil = tx('Quand une pièce bouge, regarde quelles lignes elle ouvre pour l’adversaire.');
+        }
+        corps += detail;
+      }
+      if (ligne) corps += phraseLigne();
+      montrerA(sA.k >= 0 ? sA.k : 1);
+      out.type = type;
+      if (d.punition) out.fleches.push([d.punition, 'menace']);
+      if (!menace && !dd && longue(nAdv)) {
+        /* la perte n'arrive qu'au bout d'une longue suite : on la montre, sans reproche */
+        out.long = true;
+        return fin(tx('La perte arrive tard : {0}.', [tx('en {0} coups, {1}', [nAdv, perte])]) + ' '
+          + tx('C’est difficile à voir à ton niveau : rejoue la suite pour comprendre.'));
+      }
+      return fin(corps, conseil);
     }
-    if (avantPropos) {
-      out.type = 'autre';
-      out.html = avantPropos + G(pieceAP.t, 'Même le meilleur coup ne le sauvait pas : il était perdu de toute façon. ',
-        'Même le meilleur coup ne la sauvait pas : elle était perdue de toute façon. ')
-        + (d.meilleur ? tx('{0} limitait mieux les dégâts.', [mvTxt(d.fen, sanDe(d.fen, d.meilleur), 'good')]) : '');
-      if (d.meilleur) out.fleches.push([d.meilleur, 'bon']);
-      return out;
+    if (sA && sB && ecart >= seuil && totB >= seuil) {
+      const n = Math.floor(sB.k / 2) + 1;
+      const gain = gainDit(sB, totB);
+      out.type = 'gain_manque';
+      out.fleches.push([d.meilleur, 'bon']);
+      out.montre = { cote: 'b', fen: d.fen, coups: sB.coups.slice(0, sB.k + 1).map(uciDe), perdus: sB.perdus, gagnes: sB.gagnes, promos: promosDe(sB) };
+      if (longue(n)) {
+        out.long = true;
+        return fin(tx('{0} {1}, mais au bout de {2} coups : {3}.', [mvTxt(d.fen, sB.coups[0].san, 'good'), gain, n, suiteTxt(sB, sB.k, '')])
+          + ' ' + tx('C’est difficile à voir à ton niveau : rejoue la suite pour comprendre.'));
+      }
+      return fin(avantPropos + (n <= 1
+        ? tx('{0} {1}.', [mvTxt(d.fen, sB.coups[0].san, 'good'), gain])
+        : tx('{0} {1} en {2} coups : {3}.', [mvTxt(d.fen, sB.coups[0].san, 'good'), gain, n, suiteTxt(sB, sB.k, '')])),
+      tx('À chaque coup, cherche les échecs, les prises et les attaques : les tiennes d’abord.'));
+    }
+    /* Sans matériel en jeu : sa réponse attaque une de tes pièces, qui doit
+       reculer au coup suivant (lu dans la suite). Il gagne un temps. */
+    if (sA && totA >= 0 && sA.coups.length >= 2 && d.perte < 300) {
+      const r0 = analyserCoup(apres, uciDe(sA.coups[0]), f.m), m1 = sA.coups[1];
+      /* chassée par moins fort qu'elle : sinon c'est un échange proposé, pas une chasse */
+      const chassee = r0 && r0.menaces.find(x => x.t !== 'k' && x.t !== 'p' && V(x.parT) < V(x.t) && m1.from === x.sq && !m1.captured);
+      if (chassee) {
+        out.type = 'piece_chassee';
+        if (d.punition) out.fleches.push([d.punition, 'menace']);
+        montrerA(1);
+        return fin(G(chassee.t, 'Après ton coup, {0} attaque {1}, qui doit reculer : {2}. Il gagne un temps.',
+          'Après ton coup, {0} attaque {1}, qui doit reculer : {2}. Il gagne un temps.',
+          [mvTxt(apres, sA.coups[0].san, 'bad'), PM(chassee.t, chassee.sq), mvTxt(sA.fens[1], m1.san)])
+          + (d.meilleur ? ' ' + tx('{0} était plus fort.', [mvTxt(d.fen, sanDe(d.fen, d.meilleur), 'good')]) : ''),
+        /* la pièce que tu viens de poser, ou une autre que ton coup laisse là */
+        chassee.sq === f.vers ? tx('Avant de poser une pièce, regarde si un pion ou une pièce adverse peut la chasser en gagnant un temps.')
+          : tx('Avant un coup tranquille, regarde si l’adversaire peut attaquer une de tes pièces au coup suivant.'));
+      }
+    }
+    /* Un pion laissé en prise. Jamais pour une gaffe : un pion n'explique
+       pas une perte de trois points ou plus. */
+    const pions = ap.filter(x => x.t === 'p');
+    if (pions.length && d.perte < 300 && !(sA && totA >= 0)) {
+      const x = pions[0];
+      out.type = 'pion_en_prise';
+      out.cases[x.sq] = 'cible';
+      const laisse = [PM(x.t, x.sq), terme('en prise')];
+      return fin(avantPropos + T(tx('Ton coup laisse {0} {1} : l’adversaire peut le prendre sans rien rendre.', laisse),
+        tx('Son coup laisse {0} {1} : tu peux le prendre sans rien rendre.', laisse)),
+      tx('Les pions comptent aussi : regarde lesquels l’adversaire peut prendre.'));
+    }
+    /* L'ouverture, sans matériel en jeu : ce que le coup joué ou le meilleur
+       coup fait pour le développement, le roque, la dame et le roi. */
+    const rb = d.meilleur ? analyserCoup(d.fen, d.meilleur, d.prec) : null;
+    if (f.numero <= 12 && !avantPropos && !(sA && totA < 0) && rb) {
+      const conseilOuv = tx('Dans l’ouverture : sors tes cavaliers et tes fous, prends le centre, roque.');
+      const mb = mvTxt(d.fen, rb.san, 'good');
+      let corps = '';
+      if (f.roiBouge && !rb.roiBouge) corps = T(tx('Ton roi bouge : tu ne pourras plus roquer.'), tx('Son roi bouge : il ne pourra plus roquer.'));
+      else if (f.dameTot && !rb.dameTot) corps = T(tx('Ta dame sort très tôt : il peut la chasser en développant ses pièces.'),
+        tx('Sa dame sort très tôt : tu peux la chasser en développant tes pièces.'));
+      else if (rb.roque && !f.roque) corps = T(tx('{0} mettait ton roi à l’abri.', [mb]), tx('{0} mettait son roi à l’abri.', [mb]));
+      else if (rb.developpe && !rb.capture && !rb.echec && !f.developpe && !f.roque) corps = tx('{0} développait {1}.', [mb, nomDe(rb.piece, mien)]);
+      if (corps) {
+        out.type = 'ouverture';
+        if (d.meilleur) out.fleches.push([d.meilleur, 'bon']);
+        if (/^(Ton|Ta|Son|Sa) /.test(corps) || f.roiBouge || f.dameTot) corps += ' ' + tx('Le moteur préférait {0}.', [mb]);
+        return fin(corps, conseilOuv);
+      }
     }
     out.type = 'autre';
     const best = d.meilleur ? sanDe(d.fen, d.meilleur) : null;
+    if (d.meilleur) out.fleches.push([d.meilleur, 'bon']);
+    if (avantPropos) {
+      return fin(avantPropos + (perdueQuandMeme
+        ? G(pieceAP.t, 'Même le meilleur coup ne le sauvait pas : il était perdu de toute façon. ',
+          'Même le meilleur coup ne la sauvait pas : elle était perdue de toute façon. ') : '')
+        + (best ? tx('{0} limitait mieux les dégâts.', [mvTxt(d.fen, best, 'good')]) : ''));
+    }
     let quoi = '';
     if (d.meilleur) {
       const r = analyserCoup(d.fen, d.meilleur, d.prec);
-      if (r && !r.roque) quoi = tx(' : il {0}', [phraseCoup(r, { lecteur: L, sujet: '', verbes: true })]);
+      const ce = r && !r.roque ? phraseCoup(r, { lecteur: L, sujet: '', verbes: true, utile: true }) : '';
+      if (ce) quoi = tx(' : il {0}', [ce]);
       else if (r && r.roque) quoi = T(tx(' : tu mets ton roi à l’abri'), tx(' : il met son roi à l’abri'));
     }
-    const pun = d.punition ? sanDe(apres, d.punition) : null;
-    if (d.perte >= 300 && pun) {
-      out.html = tx('Rien ne se perd tout de suite : c’est quelques coups plus loin que ça coûte. La réponse ')
-        + tx('{0} prépare une suite qui gagne. ', [mvTxt(apres, pun, mien ? 'bad' : 'good')])
-        + T(tx('Rejoue « La punition » pour la voir coup par coup.'), tx('Rejoue « La suite » pour voir comment en profiter.'))
-        + (best ? tx(' {0} évitait tout ça{1}.', [mvTxt(d.fen, best, 'good'), quoi]) : '');
-      out.fleches.push([d.punition, 'menace']);
-      return out;
+    /* Sans suite, on ne prétend rien sur ce qui se perd : on renvoie à la
+       suite. Avec la suite, on dit ce qu'elle montre. */
+    if (sA && totA >= 0) {
+      const gros = d.perte >= 300;
+      return fin((gros ? T(tx('Aucune pièce ne tombe dans la suite, mais ta position se dégrade nettement.'),
+        tx('Aucune pièce ne tombe dans la suite, mais sa position se dégrade nettement.'))
+        : T(tx('Pas de matériel perdu : ton coup est seulement moins bon pour la suite.'),
+          tx('Pas de matériel perdu : son coup est seulement moins bon pour la suite.')))
+        + (best ? ' ' + tx('{0} était plus fort{1}.', [mvTxt(d.fen, best, 'good'), quoi]) : '')
+        + (gros && d.punition ? ' ' + T(tx('Rejoue « La punition » pour voir ce que ton coup coûte.'),
+          tx('Rejoue « La suite » pour voir comment en profiter.')) : ''));
     }
-    out.html = T(tx('Rien n’est perdu tout de suite : ton coup est simplement moins bon pour la suite'),
-      tx('Rien n’est perdu tout de suite : son coup est simplement moins bon pour la suite'))
-      + (best ? tx('. {0} était plus fort{1}', [mvTxt(d.fen, best, 'good'), quoi]) : '') + '.';
-    if (d.meilleur) out.fleches.push([d.meilleur, 'bon']);
-    return out;
+    return fin((best ? tx('Le moteur préférait {0}{1}.', [mvTxt(d.fen, best, 'good'), quoi]) : '')
+      + (d.punition && d.perte >= 300 ? ' ' + T(tx('Rejoue « La punition » pour voir ce que ton coup coûte.'),
+        tx('Rejoue « La suite » pour voir comment en profiter.')) : ''));
   }
 
   /* --------------------------------------------------- coups brillants
@@ -875,6 +1294,7 @@ const Expl = (() => {
         n.evalApres = k.san.includes('#') ? 10000 : sg * ev[i + 1];
         n.perte = k.san.includes('#') ? 0 : Math.max(0, Math.round(sg * (clamp(ev[i]) - clamp(ev[i + 1]))));
         const meilleurJoue = n.meilleur && n.meilleur === k.uci;
+        n.joueMeilleur = !!meilleurJoue;
         if (n.evalAvant >= 9000 && !(n.evalApres >= 9000) && 10000 - n.evalAvant >= niveauJoueur().matLong) n.cls = 'matlong';
         else if (meilleurJoue) n.cls = 'best';
         else if (n.perte >= 300) n.cls = 'gaffe';
@@ -897,9 +1317,18 @@ const Expl = (() => {
       if (r) n.reflexe = r.type;
       if (!sac && p.seuls && p.seuls[n.i] && n.perte <= 30 && n.reflexe !== 'gratuit') n.cls = 'seul';
     }
-    const diags = new Map();
-    const diag = (i) => {
-      if (diags.has(i)) return diags.get(i);
+    /* Les suites calculées pour la partie (p.lignes = { v, l: { i: { a, b } } }),
+       lues à chaque appel : le bilan les ajoute pendant qu'on regarde. */
+    const suiteDe = (i) => {
+      const L = p.lignes;
+      const x = L && L.v === VERSION_SUITES && L.l && L.l[i];
+      if (!x) return null;
+      const dec = (t) => String(t || '').split(' ').filter(Boolean);
+      return { a: dec(x.a), b: dec(x.b) };
+    };
+    const bruts = new Map();
+    const brut = (i) => {
+      if (bruts.has(i)) return bruts.get(i);
       const n = notes[i], k = coups[i];
       let d = null;
       if (n && n.perte !== null && (n.perte >= 50 || n.cls === 'matlong')) {
@@ -908,17 +1337,41 @@ const Expl = (() => {
           evalAvant: n.evalAvant, evalApres: n.evalApres, perte: n.perte,
           meilleur: n.meilleur, punition: bests && bests[i + 1] || null,
           prec: i ? coups[i - 1].m : null, precFen: i ? coups[i - 1].fen : null,
+          suite: suiteDe(i),
         });
+      }
+      bruts.set(i, d);
+      return d;
+    };
+    /* Ce que le bilan explique en texte : les erreurs et les gaffes (≥ 1
+       point) et les mats longs. Les imprécisions n'ont qu'une flèche. */
+    /* Le coup du moteur lui-même peut « perdre » un point : après le coup,
+       le moteur calcule plus loin et change d'avis. Ce n'est pas une erreur
+       du joueur, et « le moteur préférait Rf7 » sous 33…Rf7 ne dit rien. */
+    const explique = (n) => n && n.perte !== null && !n.joueMeilleur && (n.perte >= 100 || n.cls === 'matlong');
+    /* Un conseil général par partie : la phrase de conseil n'apparaît qu'à
+       la première explication qui la porte, dans l'ordre de la partie. */
+    const diags = new Map();
+    const diag = (i) => {
+      if (diags.has(i)) return diags.get(i);
+      const d0 = brut(i);
+      let d = d0;
+      if (d0 && d0.conseil) {
+        const deja = notes.some(n2 => n2.i < i && n2.c === notes[i].c && explique(n2) && brut(n2.i) && brut(n2.i).conseil === d0.conseil);
+        if (deja) d = Object.assign({}, d0, { conseil: '', conseilDeja: true, html: d0.corps });
       }
       diags.set(i, d);
       return d;
     };
+    const explication = (i) => (explique(notes[i]) ? diag(i) : null);
+    /* À appeler quand des suites arrivent : tout se recalcule à la demande. */
+    const oublier = () => { bruts.clear(); diags.clear(); };
     const faits = new Map();
     const fait = (i) => {
       if (!faits.has(i)) faits.set(i, analyserCoup(coups[i].fen, coups[i].uci, i ? coups[i - 1].m : null));
       return faits.get(i);
     };
-    return { coups, notes, diag, fait, couleur: p.couleur, aEvals: !!(ev && ev.length > coups.length) };
+    return { coups, notes, diag, explication, explique, suiteDe, oublier, fait, couleur: p.couleur, aEvals: !!(ev && ev.length > coups.length) };
   }
 
   /* Les coups brillants d'une partie, pour toi seulement, sans calculer tout
@@ -959,13 +1412,25 @@ const Expl = (() => {
     prise_ratee: tx('À chaque coup, compte les attaquants et les défenseurs des pièces adverses : une pièce attaquée deux fois et défendue une fois se gagne.'),
     occasion: tx('Avant un coup tranquille, passe en revue les coups forcés : échecs, prises, attaques. Une combinaison était là.'),
     pion_en_prise: tx('Les pions comptent aussi : avant de jouer, regarde lesquels l’adversaire peut prendre gratuitement.'),
+    piece_chassee: tx('Avant de poser une pièce, demande-toi si l’adversaire peut la chasser avec un pion ou une pièce : chaque recul est un temps perdu.'),
+    ouverture: tx('Dans l’ouverture, chaque coup compte : sors tes cavaliers et tes fous, prends le centre, roque tôt, et ne bouge ni ta dame ni ton roi sans raison.'),
+    reprise_oubliee: tx('Quand l’adversaire vient de prendre, regarde d’abord si tu peux reprendre : sinon, tu as simplement une pièce de moins.'),
+    perte_suite: tx('Avant de jouer, imagine la meilleure réponse de l’adversaire, puis la suite : ce qui ne se perd pas tout de suite peut se perdre deux coups plus loin.'),
+    gain_manque: tx('À chaque coup, cherche d’abord tes coups forcés : échecs, prises, attaques. Un gain de matériel était là.'),
+    menace_mat: tx('Après chaque coup, demande-toi quelle menace tu laisses : une pièce qui vise ton roi peut menacer mat.'),
+    ligne_ouverte: tx('Quand une pièce bouge, regarde quelles lignes elle ouvre : un fou, une tour ou une dame adverse peuvent passer.'),
+    defenseur_detourne: tx('Une pièce qui garde déjà quelque chose ne peut pas tout faire : avant de compter sur elle, regarde ce qu’elle protège.'),
     autre: tx('Quand rien ne presse, cherche le coup qui améliore ta plus mauvaise pièce.'),
   };
   function resume(M) {
     const mes = M.notes.filter(n => n.mien && n.perte !== null);
     const siens = M.notes.filter(n => !n.mien && n.perte !== null);
     const moments = [];
-    const pire = mes.filter(n => n.perte >= 100 && n.cls !== 'matlong').sort((a, b) => b.perte - a.perte)[0];
+    /* ta plus grosse erreur : une vraie, pas un coup qui laisse la partie
+       largement gagnante, s'il y en a une */
+    const erreurs = mes.filter(n => n.perte >= 100 && n.cls !== 'matlong');
+    const leger = (n) => { const d = M.diag(n.i); return !!(d && d.leger); };
+    const pire = (erreurs.some(n => !leger(n)) ? erreurs.filter(n => !leger(n)) : erreurs).sort((a, b) => b.perte - a.perte)[0];
     if (pire) moments.push({ type: 'erreur', i: pire.i });
     const cadeau = siens.filter(n => n.perte >= 100 && n.cls !== 'matlong').sort((a, b) => b.perte - a.perte)[0];
     if (cadeau) {
@@ -988,14 +1453,18 @@ const Expl = (() => {
     const parType = new Map();
     for (const n of mes.filter(x => x.perte >= 100 && x.cls !== 'matlong')) {
       const d = M.diag(n.i); if (!d) continue;
-      const t = d.type === 'moins_precis' ? null : d.type;
-      if (!t) continue;
+      /* hors des leçons : un coup encore largement gagnant, une perte au bout
+         d'une longue suite, un coup qui avait son idée ; et la leçon « autre »
+         (une pièce à améliorer) n'explique jamais une gaffe */
+      if (d.leger || d.long || d.type === 'moins_precis' || !LECONS[d.type]) continue;
+      if (d.type === 'autre' && n.perte >= 300) continue;
+      const t = d.type;
       const o = parType.get(t) || { type: t, n: 0, cout: 0, coups: [] };
       o.n++; o.cout += n.perte; o.coups.push(n.i);
       parType.set(t, o);
     }
     const lecons = [...parType.values()].sort((a, b) => b.n - a.n || b.cout - a.cout).slice(0, 2)
-      .map(o => Object.assign(o, { texte: LECONS[o.type] || LECONS.autre }));
+      .map(o => Object.assign(o, { texte: LECONS[o.type] }));
     const vite = mes.filter(n => n.perte >= 100 && n.temps !== null && n.temps < 3 && n.cls !== 'matlong');
     return { moments, lecons, vite, nbErreurs: mes.filter(n => n.perte >= 100 && n.cls !== 'matlong').length };
   }
@@ -1059,6 +1528,7 @@ const Expl = (() => {
     NOMS, nom, nomDe, PTS, V, autre, camp, plateau, jouer, uciDe, pc, terme, liste, mvTxt, sanDe, maj, accord, G, nb, npts,
     see, enPriseX, forces, analyserCoup, phraseCoup, evalMots, evalChiffre, materiel,
     diagnostic, sacrifice, reflexe, dangers, PERD, PIECE, numero, pts,
+    REGLE_SUITE, VERSION_SUITES, etendreSuite, lireSuite, menaceDeMat, defenseurDetourne,
     modele, resume, brillantsDe, CLASSES, ORDRE_CLASSES, LECONS, LEXIQUE, lexique,
   };
 })();

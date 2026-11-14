@@ -19,6 +19,7 @@ const B = {
   quiz: null,             // mode « Retrouve le coup »
   caseInfo: null,         // case cliquée
   survol: null,           // case survolée dans le texte
+  suites: null,           // calcul des suites en cours : { jeton, attente: Set des coups, temps: [ms] }
   retour: null,
 };
 const FL = { vert: '#2f7d4f', rouge: '#b5382c', orange: '#c2761b', gris: '#8a8f84' };
@@ -91,7 +92,7 @@ function ouvrirBilan(p, retour) {
   /* les parties importées avant que les évaluations soient conservées n'ont
      pas de quoi remplir la barre : on les analyse tout de suite, en fond. */
   if (!B.evals) analyserPourBilan(true);
-  else chercherSeulsCoups();
+  else calculerSuites().then(() => chercherSeulsCoups());
 }
 
 /* Le modèle de la partie (classes, réflexes, brillants) : refait quand les
@@ -101,6 +102,7 @@ function reconstruire() {
   B.M = Expl.modele({
     sans: p.sans, evals: B.evals, bests: B.bests, couleur: p.couleur || 'w',
     clks: p.clks || null, base: p.base || 600, seuls: (p.moteur && p.moteur.seuls) || null,
+    lignes: (p.moteur && p.moteur.lignes) || null,
   });
   listeCoups();
   resumeBilan();
@@ -493,14 +495,22 @@ function annotations() {
   } else if (B.i > 0) {
     const i = B.i - 1, k = B.M.coups[i], n = B.M.notes[i];
     const best = B.bests && B.bests[i];
+    /* la suite qui explique l'erreur, en flèches numérotées */
+    const d = n.mien && B.M.explique(n) ? B.M.explication(i) : null;
+    const montre = d && d.montre;
     if (B.vue === 'avant') {
       if (best && best !== k.uci) fleches.push(fleche(k.uci, FL.rouge));
-      if (best) fleches.push(fleche(best, FL.vert));
+      if (montre && montre.cote === 'b') fleches.push(...flechesSuite(montre, FL.vert, FL.gris));
+      else if (best) fleches.push(fleche(best, FL.vert));
     } else {
       ajoute(k.uci.slice(0, 2), 'dernier'); ajoute(k.uci.slice(2, 4), 'dernier');
       const reponse = B.bests && B.bests[i + 1];
-      if (n.mien && n.perte !== null && n.perte >= 100 && n.cls !== 'matlong') {
-        if (reponse) fleches.push(fleche(reponse, FL.orange));
+      if (n.cls === 'imp') {
+        /* une imprécision : pas de texte, seulement le meilleur coup */
+        if (best && best !== k.uci) fleches.push(fleche(best, FL.vert));
+      } else if (n.mien && n.perte !== null && n.perte >= 100 && n.cls !== 'matlong') {
+        if (montre && montre.cote === 'a') fleches.push(...flechesSuite(montre, FL.orange, FL.gris));
+        else if (reponse) fleches.push(fleche(reponse, FL.orange));
       } else if (!n.mien) {
         if (n.perte !== null && n.perte >= 100 && reponse) fleches.push(fleche(reponse, FL.vert));
         else {
@@ -529,6 +539,13 @@ function annotations() {
   }
   if (B.survol) ajoute(B.survol, 'survol');
   return { marques, fleches: fleches.filter(Boolean) };
+}
+
+/* Les coups d'une suite en flèches numérotées 1, 2, 3… (quatre au plus :
+   au-delà, l'échiquier devient illisible ; « ▶ » rejoue tout). `lui` : la
+   couleur des coups du camp qui commence, `autre` : celle de l'autre camp. */
+function flechesSuite(montre, lui, autre) {
+  return montre.coups.slice(0, 4).map((u, k) => Object.assign(fleche(u, k % 2 === 0 ? lui : autre), { num: k + 1 }));
 }
 
 /* La notation du coup affiché, en badge sur sa case d'arrivée. */
@@ -746,17 +763,34 @@ function infoCoup() {
   const bon = blocBonCoup(i);
   if (bon) z.append(bon);
 
-  /* pourquoi c'est une erreur */
-  const d = (n.perte !== null && (n.perte >= 50 || n.cls === 'matlong')) ? M.diag(i) : null;
+  /* Pourquoi c'est une erreur : seulement les erreurs et les gaffes (≥ 1
+     point) et les mats longs. Une imprécision n'a que la flèche verte du
+     meilleur coup sur l'échiquier. */
+  const d = M.explication(i);
   const best = B.bests && B.bests[i];
   if (d) {
     const titre = n.cls === 'matlong' ? tx('Un mat était là')
-      : mien ? tx('Pourquoi c’est {0}', [n.cls === 'gaffe' ? tx('une gaffe') : n.cls === 'err' ? tx('une erreur') : tx('une imprécision')])
-        : (n.cls === 'gaffe' ? tx('Son gros cadeau') : n.cls === 'err' ? tx('Son erreur') : tx('Son imprécision'));
-    z.append(el('div', { class: 'bil-bloc ' + (mien ? (n.cls === 'gaffe' ? 'mauvais' : n.cls === 'err' ? 'moyen' : '') : 'cadeau') },
-      el('h4', {}, titre), el('p', { html: d.html })));
+      : d.leger ? tx('Rien de grave')
+        : d.long ? tx('Une suite difficile à voir')
+          : mien ? tx('Pourquoi c’est {0}', [n.cls === 'gaffe' ? tx('une gaffe') : tx('une erreur')])
+            : (n.cls === 'gaffe' ? tx('Son gros cadeau') : tx('Son erreur'));
+    const bloc = el('div', { class: 'bil-bloc ' + (mien ? (d.leger || d.long ? '' : n.cls === 'gaffe' ? 'mauvais' : 'moyen') : 'cadeau') },
+      el('h4', {}, titre), el('p', { html: d.html }));
+    if (d.montre) bloc.append(compteSuite(d.montre));
+    else if (mien && n.perte >= 100 && n.cls !== 'matlong' && !d.leger) {
+      /* la suite concrète n'est pas (encore) là : on dit pourquoi */
+      if (DEGRADE) bloc.append(el('p', { class: 'sous' }, tx('En mode fichier, le moteur ne calcule pas la suite concrète : ouvre Chaxmat par son serveur pour l’avoir.')));
+      else if (B.suites && B.suites.attente.has(i)) bloc.append(el('p', { class: 'sous' }, tx('Calcul de la suite par le moteur…')));
+    }
+    z.append(bloc);
   }
-  if (mien && best && best !== k.uci && n.perte !== null && n.perte >= 50) {
+  if (mien && best && best !== k.uci && n.perte !== null && n.perte >= 100 && d && d.leger) {
+    /* largement gagnant : la ligne au-dessus suffit, on garde les boutons */
+    z.append(el('div', { class: 'ligne-ctrl' },
+      el('button', { class: 'b g', onclick: () => { B.vue = B.vue === 'avant' ? 'apres' : 'avant'; dessinerBilan(); } },
+        B.vue === 'avant' ? tx('Revenir après ton coup') : tx('Voir la position d’avant')),
+      el('button', { class: 'b g', onclick: () => lancerLigne('meilleur') }, tx('▶ La bonne suite'))));
+  } else if (mien && best && best !== k.uci && n.perte !== null && n.perte >= 100) {
     const fb = Expl.analyserCoup(k.fen, best, i ? M.coups[i - 1].m : null);
     const sanB = fb ? fb.san : Expl.sanDe(k.fen, best);
     const dejaDit = d && sanB && texteDe(d.html).includes(texteDe(Expl.mvTxt(k.fen, sanB)));
@@ -787,7 +821,7 @@ function infoCoup() {
     bloc.append(el('div', { class: 'ligne-ctrl' },
       el('button', { class: 'b g', onclick: () => lancerLigne('punition') }, tx('▶ La suite'))));
     z.append(bloc);
-  } else if (best && best !== k.uci && n.perte !== null && n.perte >= 20 && mien) {
+  } else if (best && best !== k.uci && n.perte !== null && n.perte >= 20 && n.perte < 50 && mien) {
     const sanB = Expl.sanDe(k.fen, best);
     if (sanB) z.append(el('p', { class: 'sous', html: tx('Le moteur préférait {0}, ', [Expl.mvTxt(k.fen, sanB, 'good')])
       + tx('mais l’écart est faible ({0}).', [(n.perte / 100).toFixed(1).replace('.', I18N.dec)]) }));
@@ -811,7 +845,7 @@ function infoCoup() {
   }
 
   /* le temps */
-  if (mien && n.perte !== null && n.perte >= 100 && n.temps !== null && n.cls !== 'matlong') {
+  if (mien && n.perte !== null && n.perte >= 100 && n.temps !== null && n.cls !== 'matlong' && !(d && d.leger) && !n.joueMeilleur) {
     if (n.temps < 3) z.append(el('p', { class: 'bil-temps' },
       tx('⏱ Joué en {0}. Sur un coup qui coûte cher, prends le temps de regarder les échecs, les prises et les menaces.', [secs(n.temps)])));
     else if (n.temps >= 30) z.append(el('p', { class: 'bil-temps' },
@@ -835,6 +869,30 @@ function infoCoup() {
         mat.prisPar[moi].length ? el('span', { class: 'glyphes', title: tx('Ce que tu as pris') }, tx(' · tu as pris ') + glyphes(mat.prisPar[moi], lui)) : null,
         mat.prisPar[lui].length ? el('span', { class: 'glyphes', title: tx('Ce qu’il a pris') }, tx(' · il a pris ') + glyphes(mat.prisPar[lui], moi)) : null)));
   }
+}
+
+/* Le compte des pièces au bout de la suite : ce que chacun y a pris. */
+function compteSuite(montre) {
+  const L = B.p.couleur, lui = L === 'w' ? 'b' : 'w';
+  const G = { w: { p: '♙', n: '♘', b: '♗', r: '♖', q: '♕' }, b: { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' } };
+  const glyphes = (ts, c) => ts.slice().sort((a, b) => Expl.PTS[b] - Expl.PTS[a]).map(t => G[c][t]).join('');
+  /* une promotion vaut la pièce moins le pion, comme dans explications.js */
+  const pr = montre.promos || { moi: [], lui: [] };
+  const vaut = (ts) => ts.reduce((a, t) => a + Expl.PTS[t] - 1, 0);
+  const solde = montre.gagnes.reduce((a, t) => a + Expl.PTS[t], 0) - montre.perdus.reduce((a, t) => a + Expl.PTS[t], 0)
+    + vaut(pr.moi) - vaut(pr.lui);
+  const parts = [
+    montre.perdus.length ? el('span', { class: 'glyphes' }, tx('tu perds ') + glyphes(montre.perdus, L)) : null,
+    montre.gagnes.length ? el('span', { class: 'glyphes' }, tx('tu prends ') + glyphes(montre.gagnes, lui)) : null,
+    pr.lui.length ? el('span', { class: 'glyphes' }, tx('il fait ') + glyphes(pr.lui, lui)) : null,
+    pr.moi.length ? el('span', { class: 'glyphes' }, tx('tu fais ') + glyphes(pr.moi, L)) : null,
+  ].filter(Boolean);
+  const p = el('p', { class: 'bil-compte' },
+    el('strong', {}, montre.cote === 'a' ? tx('Au bout de la suite : ') : tx('Au bout de la bonne suite : ')));
+  parts.forEach((x, j) => { if (j) p.append(' · '); p.append(x); });
+  if (!parts.length) p.append(tx('rien n’est pris'));
+  if (solde) p.append(` (${solde > 0 ? '+' : '−'}${Math.abs(solde)})`);
+  return p;
 }
 
 function blocBonCoup(i) {
@@ -916,6 +974,23 @@ async function lancerLigne(type) {
   if (!fen) return;
   const depart = type === 'punition' ? B.i : Math.max(0, B.i - 1);
   const premier = B.bests && B.bests[depart];
+  /* la suite déjà calculée pour cette erreur, si on l'a */
+  const stock = i >= 0 && B.M.notes[i] && B.M.notes[i].mien ? B.M.suiteDe(i) : null;
+  const deja = stock && (type === 'punition' ? stock.a : stock.b);
+  if (deja && deja.length) {
+    const j = new Chess(fen); const fens = [fen]; const sans = []; const gardes = []; const mvs = [];
+    for (const u of deja) {
+      const m = Expl.jouer(j, u);
+      if (!m) break;
+      gardes.push(u); sans.push(m.san); fens.push(j.fen()); mvs.push(m);
+    }
+    if (gardes.length) {
+      B.explo = { type, depart, pv: gardes, sans, fens, mvs, pas: 0 };
+      B.caseInfo = null;
+      dessinerBilan();
+      return;
+    }
+  }
   const bouton = $('#bil-meilleur');
   bouton.disabled = true; bouton.textContent = tx('Calcul…');
   const jeton = B.jeton;
@@ -1037,7 +1112,7 @@ function indiceTexte(q) {
   if (f.echec) return tx('Cherche un échec.');
   if (f.capture) return tx('Regarde les prises : l’une d’elles gagne du matériel.');
   if (f.sauve.length || (d && d.type === 'deja_en_prise')) return tx('Une de tes pièces est attaquée. Laquelle ? Mets-la à l’abri.');
-  if (d && (d.type === 'laisse_en_prise' || d.type === 'piece_perdue_apres')) return tx('Ton coup dans la partie laissait une pièce en danger. Cherche un coup qui ne laisse rien en prise.');
+  if (d && ['laisse_en_prise', 'piece_perdue_apres', 'perte_suite', 'menace_mat', 'ligne_ouverte', 'defenseur_detourne'].includes(d.type)) return tx('Ton coup dans la partie laissait une pièce en danger. Cherche un coup qui ne laisse rien en prise.');
   return tx('Pas de tactique ici : cherche le coup qui améliore ta position sans rien laisser en prise.');
 }
 async function coupQuiz(m) {
@@ -1150,6 +1225,82 @@ function suiteQuiz() {
     rates.length ? el('div', { class: 'ligne-ctrl' }, ajout) : el('p', {}, tx('Parfait : rien à revoir.'))));
 }
 
+/* ========================================================== suites concrètes
+   À l'ouverture d'un bilan, pour chacune de tes erreurs (≥ 1 point, mats
+   longs à part), la suite après ton coup et la suite après le meilleur
+   coup, prolongées jusqu'à une position calme (Expl.etendreSuite). La plus
+   grosse perte d'abord ; le panneau du coup affiché se met à jour quand sa
+   suite arrive. Calculées une fois, gardées dans la partie
+   (p.moteur.lignes). Le moteur partagé, sans passer par Taches : le bilan ne
+   bloque pas un import (le moteur traite les demandes l'une après l'autre).
+   Quitter le bilan ou en ouvrir un autre change B.jeton : on s'arrête. */
+const SUITES = {
+  /* Mesuré dans Chromium (ordinateur de développement, moteur chaud) : de
+     0,5 à 7 s par partie selon le nombre d'erreurs (1 à 10), 0,6 s par
+     erreur environ. Le même budget que le cache du banc d'essai. */
+  noeuds: 150000,
+  /* Téléphone, 4 à 10 fois plus lent : si la première erreur (ses deux
+     suites) prend plus que `lent` ms, on passe à `noeudsLent` nœuds et on
+     s'en tient aux `maxLent` plus grosses erreurs. */
+  lent: 2500, noeudsLent: 50000, maxLent: 3,
+};
+async function suiteMoteur(fen, premier, noeuds, jeton) {
+  let r = Expl.etendreSuite(fen, premier ? [premier] : [], []);
+  for (let k = 0; k < Expl.REGLE_SUITE.recherches && !r.fini; k++) {
+    const res = await S.moteur.evaluer(r.fen, noeuds);
+    if (jeton !== B.jeton) return null;
+    const pv = res.pv && res.pv.length ? res.pv : (res.best ? [res.best] : []);
+    if (!pv.length) break;
+    const avant = r.coups.length;
+    r = Expl.etendreSuite(fen, r.coups, pv);
+    if (r.coups.length === avant) break;
+  }
+  return r.coups;
+}
+async function calculerSuites() {
+  const p = B.p, jeton = B.jeton;
+  if (!p.moteur || !B.evals || !B.bests || DEGRADE || !B.M || !B.M.aEvals) return;
+  const V = Expl.VERSION_SUITES;
+  if (!p.moteur.lignes || p.moteur.lignes.v !== V) {
+    p.moteur.lignes = { v: V, l: {} };
+    reconstruire();                 // le modèle lit les suites dans cet objet, au fur et à mesure
+  }
+  const L = p.moteur.lignes;
+  const aFaire = B.M.notes.filter(n => n.mien && n.perte !== null && n.perte >= 100 && n.cls !== 'matlong' && !n.joueMeilleur
+    && !B.M.coups[n.i].san.includes('#') && !L.l[n.i]).sort((a, b) => b.perte - a.perte);
+  const M = B.M;
+  if (!aFaire.length) return;
+  B.suites = { jeton, attente: new Set(aFaire.map(n => n.i)), temps: [] };
+  infoCoup();
+  let noeuds = SUITES.noeuds, max = aFaire.length;
+  try {
+    await obtenirMoteur();
+    for (let k = 0; k < Math.min(max, aFaire.length); k++) {
+      const n = aFaire[k], c = M.coups[n.i];
+      const t0 = performance.now();
+      const a = await suiteMoteur(c.fen2, B.bests[n.i + 1], noeuds, jeton);
+      if (a === null) return;
+      const b = await suiteMoteur(c.fen, n.meilleur, noeuds, jeton);
+      if (b === null) return;
+      B.suites.temps.push(Math.round(performance.now() - t0));
+      if (k === 0 && B.suites.temps[0] > SUITES.lent) { noeuds = SUITES.noeudsLent; max = SUITES.maxLent; }
+      L.l[n.i] = { a: a.join(' '), b: b.join(' ') };
+      B.suites.attente.delete(n.i);
+      B.M.oublier();
+      if (B.i - 1 === n.i) dessinerBilan();
+    }
+  } catch (e) {
+    ignorer(e, 'bilan : suites concrètes');
+  } finally {
+    if (B.suites && B.suites.jeton === jeton) {
+      const fini = B.suites; B.suites = null;
+      /* ce qui est calculé est gardé, même si on a quitté le bilan en route */
+      if (fini.temps.length) sauver();
+      if (jeton === B.jeton) { B.M.oublier(); resumeBilan(); dessinerBilan(); }
+    }
+  }
+}
+
 /* ========================================================== « seuls coups »
    Un coup est le seul quand le deuxième choix du moteur est bien plus
    mauvais. Il faut deux lignes par position (MultiPV) : on les calcule une
@@ -1256,7 +1407,7 @@ async function analyserPourBilan(auto) {
     if (jeton === B.jeton) { b.textContent = tx('Analyse impossible'); b.disabled = false; }
   } finally {
     if (B.analyse === jeton) B.analyse = false;
-    if (jeton === B.jeton) { reconstruire(); enteteBilan(); dessinerBilan(); chercherSeulsCoups(); }
+    if (jeton === B.jeton) { reconstruire(); enteteBilan(); dessinerBilan(); calculerSuites().then(() => chercherSeulsCoups()); }
   }
 }
 

@@ -19,6 +19,14 @@ export interface Gaffe {
 export interface AnalyseMoteur {
   cpl: number; nbCoups: number; gaffes: Gaffe[];
   evals?: number[]; bests?: (string | null)[];
+  /** les « seuls coups » trouvés par le bilan (seulsV : version du calcul) */
+  seuls?: Record<number, 1>; seulsV?: number;
+  /** Les suites concrètes calculées par le bilan aux erreurs du joueur
+   * (bilan.js, calculerSuites) : pour le demi-coup i, la suite après le coup
+   * joué (a) et après le meilleur coup (b), en UCI séparés par des espaces.
+   * v : version de la règle (Expl.VERSION_SUITES) ; une autre version est
+   * recalculée. */
+  lignes?: { v: number; l: Record<string, { a: string; b: string }> };
 }
 
 /** Une partie telle qu'elle est enregistrée (compacter() dans app.js). */

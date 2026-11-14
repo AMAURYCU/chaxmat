@@ -368,12 +368,39 @@ camps.
   - le bouton « Retrouve le coup ».
 - **L'explication du coup** dit en mots ce que fait le coup : prise, échec, double
   attaque, clouage… Elle donne aussi l'évaluation en mots et le matériel. Pour une
-  erreur, elle dit pourquoi c'en est une et ce qu'il fallait jouer, avec trois
-  boutons : « La bonne suite », « La punition » et « + Ajouter aux exercices ».
+  erreur ou une gaffe, elle dit pourquoi c'en est une et ce qu'il fallait jouer, avec
+  trois boutons : « La bonne suite », « La punition » et « + Ajouter aux exercices ».
+- **Les suites concrètes** : à l'ouverture du bilan, Stockfish calcule en arrière-plan,
+  pour chacune de tes erreurs (la plus grosse d'abord), la suite après ton coup et la
+  suite après le meilleur coup. Le panneau se met à jour quand elles arrivent
+  (« Calcul de la suite par le moteur… »), et elles sont gardées avec la partie : le
+  calcul ne se fait qu'une fois. L'explication s'appuie dessus : « en deux coups, tu
+  perds ton cavalier », « 22.Fd5+ gagnait sa tour », une menace de mat, une ligne
+  que ton coup ouvre, une pièce qui ne peut pas reprendre parce qu'elle garde
+  autre chose, une reprise oubliée. Sur l'échiquier, les coups de la suite sont des
+  flèches numérotées 1, 2, 3, 4, et le compte des pièces prises s'affiche au bout.
+  « La punition » et « La bonne suite » rejouent ces suites coup par coup. Sur un
+  appareil lent, le calcul se limite aux trois plus grosses erreurs ; en mode fichier
+  (sans serveur), il ne se fait pas, et le bilan le dit.
+- **Le dosage** :
+  - une **imprécision** n'a pas d'explication en texte, seulement une flèche verte vers
+    le meilleur coup ;
+  - une « erreur » qui te laisse **largement gagnant** (+5 ou plus) tient en une
+    ligne (« Tu gagnes toujours largement. 41.Tb5 allait plus vite. ») ; elle ne
+    compte ni dans « À retenir » ni comme ta plus grosse erreur s'il y en a une
+    vraie ;
+  - une perte qui n'arrive qu'au bout d'une **longue suite** (quatre coups ou plus au
+    niveau Débutant) est montrée sans reproche, hors de « À retenir » ;
+  - le **conseil** (« Avant de jouer, regarde la meilleure réponse… ») n'est dit qu'à
+    la première erreur de ce genre dans la partie ;
+  - un coup qui est **celui du moteur** n'est jamais expliqué comme une erreur, même
+    si l'évaluation baisse juste après (le moteur calcule plus loin une fois le coup
+    joué).
 - **Les notations** reprennent celles de chess.com : Brillant (!!), Très bon coup
   (!), Meilleur coup (★), Excellent, Bon, Imprécision (?!), Erreur (?) et Gaffe (??).
 - **L'échiquier** :
-  - flèches verte (le bon coup), rouge (ton coup) et orange (la menace) ;
+  - flèches verte (le bon coup), rouge (ton coup) et orange (la menace) ; flèches
+    numérotées pour une suite ;
   - « Radar » entoure les pièces qui se perdent si on les prend ;
   - un clic sur une pièce montre qui l'attaque et qui la défend.
 - **Retrouve le coup** : le bilan s'arrête avant chacune de tes erreurs et te demande
@@ -385,8 +412,10 @@ camps.
   - les flèches ⏮ ‹ › ⏭ restent en bas de l'écran.
 
 Les explications sont calculées dans l'application, à partir des évaluations déjà
-enregistrées. Elles disent ce qui est sur l'échiquier (attaques, défenses, échanges),
-pas les plans à long terme.
+enregistrées et des suites calculées par Stockfish, sans intelligence artificielle :
+chaque coup cité est rejoué, chaque pièce dite perdue est une pièce prise dans la
+suite. Elles disent ce qui est sur l'échiquier (attaques, défenses, échanges), pas les
+plans à long terme.
 
 ## Comment l'application juge un coup
 

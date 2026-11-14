@@ -777,6 +777,20 @@ class Plateau {
       const g = flecheSvg(a.x + T / 2, a.y + T / 2, z.x + T / 2, z.y + T / 2, f.couleur);
       g.setAttribute('pointer-events', 'none');
       s.append(g);
+      /* une suite (bilan) : le numéro du coup, sur la flèche, un peu après le
+         milieu (deux flèches qui arrivent sur la même case gardent leurs
+         numéros séparés) */
+      if (f.num) {
+        /* une flèche courte (case voisine) : le numéro près du départ, sinon
+           il cache la flèche entière */
+        const k = Math.hypot(z.x - a.x, z.y - a.y) > 150 ? 0.58 : 0.26;
+        const cx = a.x + T / 2 + (z.x - a.x) * k, cy = a.y + T / 2 + (z.y - a.y) * k;
+        const n = svgEl('g', { class: 'num-fleche', 'pointer-events': 'none' });
+        n.append(svgEl('circle', { cx, cy, r: 17, fill: f.couleur, stroke: '#fff', 'stroke-width': 3 }));
+        const t = svgEl('text', { x: cx, y: cy + 7.5, 'text-anchor': 'middle', 'font-size': 21, 'font-weight': 800,
+          fill: '#fff', 'font-family': 'JetBrains Mono, monospace' });
+        t.append(String(f.num)); n.append(t); s.append(n);
+      }
     }
     /* notation du coup (bilan) : un rond coloré en haut à droite de la case
        d'arrivée, comme sur chess.com. { sq, texte, fond, encre } */
