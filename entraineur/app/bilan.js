@@ -1112,7 +1112,7 @@ function indiceTexte(q) {
   if (f.echec) return tx('Cherche un échec.');
   if (f.capture) return tx('Regarde les prises : l’une d’elles gagne du matériel.');
   if (f.sauve.length || (d && d.type === 'deja_en_prise')) return tx('Une de tes pièces est attaquée. Laquelle ? Mets-la à l’abri.');
-  if (d && ['laisse_en_prise', 'piece_perdue_apres', 'perte_suite', 'menace_mat', 'ligne_ouverte', 'defenseur_detourne'].includes(d.type)) return tx('Ton coup dans la partie laissait une pièce en danger. Cherche un coup qui ne laisse rien en prise.');
+  if (d && ['laisse_en_prise', 'piece_perdue_apres', 'perte_suite', 'idee_refutee', 'menace_mat', 'ligne_ouverte', 'defenseur_detourne'].includes(d.type)) return tx('Ton coup dans la partie laissait une pièce en danger. Cherche un coup qui ne laisse rien en prise.');
   return tx('Pas de tactique ici : cherche le coup qui améliore ta position sans rien laisser en prise.');
 }
 async function coupQuiz(m) {

@@ -170,6 +170,62 @@ test('le coup du moteur n’est jamais expliqué comme une erreur', () => {
   assert.ok(M2.explication(2));
 });
 
+/* ------------------------------------------------ un coup qui a une idée
+   La famille « moins précis » : l'idée nommée, ce qu'elle donne dans la
+   suite, ce qui était mieux (positions et suites relues avec Stockfish). */
+const NF6 = 'rnb1k2r/pp4pp/2q5/3N4/1R2B1n1/5N2/P1P2PPP/3Q1RK1 w kq - 1 16';
+const NF6_O = { evalAvant: 596, evalApres: 342, perte: 254, meilleur: 'f1e1', punition: 'c6f6' };
+const NF6_SUITE = { a: 'c6f6 e4b7 c8b7 f1e1 e8f8 b4b7', b: 'f1e1 e8g8 d5e7 g8h8 e4c6 b8c6 e7c6 b7c6' };
+test('idée qui se retourne : 16.Nf6+, la découverte coûte le cavalier, 16.Re1 gagnait la dame', () => {
+  const d = diag(NF6, 'd5f6', Object.assign({ suite: NF6_SUITE }, NF6_O));
+  assert.strictEqual(d.type, 'idee_refutee');
+  const t = texte(d.html);
+  assert.match(t, /^Ton idée : une attaque à la découverte de ton fou e4 sur sa dame c6, avec échec\. Mais 16…Qxf6 /);
+  assert.match(t, /tu perds ton cavalier contre son pion : 16…Qxf6 17\.Bxb7 Bxb7 18\.Re1\+ Kf8 19\.Rxb7\./);
+  assert.match(t, /16\.Re1 gagnait sa dame contre ton fou/);
+  assert.doesNotMatch(t, /un peu plus fort/);
+  assert.match(d.conseil, /regarde la meilleure réponse de l’adversaire/);
+  assert.ok(d.montre && d.montre.cote === 'a');
+});
+test('idée qui se retourne : 11…Qe4+, la dame se perd contre une tour', () => {
+  const d = diag('r3kbnr/p4ppp/p1p5/3p1P2/P2q4/R7/1P3PPP/1NB1K1NR b Kkq - 1 11', 'd4e4',
+    { evalAvant: 622, evalApres: 400, perte: 222, meilleur: 'f8a3', punition: 'a3e3',
+      suite: { a: 'a3e3 f8b4 b1c3 g8f6 e3e4 f6e4', b: 'f8a3 b2a3 d4e4 g1e2 e4b1 e1g1 b1f5' } });
+  assert.strictEqual(d.type, 'idee_refutee');
+  assert.match(texte(d.html), /^Ton idée : une double attaque avec échec sur son cavalier b1\. Mais 12\.Re3 /);
+  assert.match(texte(d.html), /tu perds ta dame contre sa tour/);
+});
+test('idée parée : 35.Rd5+, il échange et tu n’as rien gagné', () => {
+  const d = diag('8/p6p/5p2/r4k2/5N2/6P1/3RKP1P/8 w - - 2 35', 'd2d5',
+    { evalAvant: 510, evalApres: 373, perte: 137, meilleur: 'e2f3', punition: 'a5d5',
+      suite: { a: 'a5d5 f4d5 f5e5 d5e7 a7a6 e2d3', b: 'e2f3 f5e5 d2d7 h7h5 h2h4 a5b5 d7e7 e5d6 e7a7' } });
+  assert.strictEqual(d.type, 'moins_precis');
+  const t = texte(d.html);
+  assert.match(t, /^Ton idée : une double attaque avec échec sur sa tour a5\. Mais 35…Rxd5 la pare : tu n’as rien gagné \(35…Rxd5 36\.Nxd5\)\./);
+  assert.match(t, /35\.Kf3 gagnait son pion/);
+  assert.match(d.conseil, /cherche encore/);
+  assert.ok(d.montre && d.montre.cote === 'b');
+});
+test('idée qui marche : 7…Nxf2, la fourchette gagne la tour, le moteur préférait roquer', () => {
+  const d = diag('rnbqk2r/pppp1ppp/8/2b5/2B1n1P1/2P5/P1P2P1P/R1BQK1NR b KQkq - 1 7', 'e4f2',
+    { evalAvant: 517, evalApres: 361, perte: 156, meilleur: 'e8g8', punition: 'c4f7',
+      suite: { a: 'c4f7 e8f8 d1d5 d8e7 g1e2 f2h1', b: 'e8g8 g1h3 c7c6 c4d3 f8e8 d3e4 e8e4 e1f1' } });
+  assert.strictEqual(d.type, 'moins_precis');
+  const t = texte(d.html);
+  assert.match(t, /^Ton idée : une fourchette sur sa dame d1 et sa tour h1\. Elle marche : tu gagnes sa tour en 4 coups : 7…Nxf2 8\.Bxf7\+/);
+  assert.match(t, /Le moteur préférait 7…O-O : tu mets ton roi à l’abri \(\+5,2 contre \+3,6 après ton coup\)\./);
+});
+test('idée sans suite, et idée de l’adversaire', () => {
+  const d = diag(NF6, 'd5f6', NF6_O);
+  assert.strictEqual(d.type, 'moins_precis');
+  assert.match(texte(d.html), /^Ton idée : une attaque à la découverte de ton fou e4 sur sa dame c6, avec échec\. Tu restes largement devant \(\+3,4\)\. Le moteur préférait 16\.Re1/);
+  assert.strictEqual(d.conseil, '');
+  /* lu par les noirs : c'est son idée, sans suite (on n'en calcule pas pour lui) */
+  const a = Expl.diagnostic(Object.assign({ fen: NF6, uci: 'd5f6', couleur: 'w', lecteur: 'b', suite: { a: coups(NF6_SUITE.a), b: coups(NF6_SUITE.b) } }, NF6_O));
+  assert.strictEqual(a.type, 'moins_precis');
+  assert.match(texte(a.html), /^Son idée : une attaque à la découverte de son fou e4 sur ta dame c6, avec échec\. Il reste largement devant \(\+3,4\)\. Le moteur préférait 16\.Re1.*après son coup\)\.$/);
+});
+
 /* ------------------------------------------------ la règle des suites */
 test('une suite va jusqu’à une position calme, entre six et dix demi-coups', () => {
   const fen = new Chess().fen();

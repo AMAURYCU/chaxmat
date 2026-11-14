@@ -390,10 +390,14 @@ const Expl = (() => {
     /* menaces de la pièce qui a bougé (le roi mis à part : c'est l'échec) */
     const parLui = f.menaces.filter(x => x.par === f.vers && x.t !== 'k');
     const dejaVus = new Set();
+    /* la pièce clouée est dite par le clouage : « attaque ta dame, cloue ta dame » se répète */
+    const cloues = new Set(f.clouages.slice(0, 1).map(k => k.cloue.sq));
+    const attaquees = parLui.filter(x => !cloues.has(x.sq));
+    for (const x of parLui) dejaVus.add(x.sq);
     if (parLui.length) {
-      const noms = parLui.map(x => { dejaVus.add(x.sq); return P(x.t, x.sq); });
+      const noms = attaquees.map(x => P(x.t, x.sq));
       const aussi = f.capture || f.echec;
-      verbes.push(aussi ? tx('attaque aussi {0}', [liste(noms)]) : tx('attaque {0}', [liste(noms)]));
+      if (noms.length) verbes.push(aussi ? tx('attaque aussi {0}', [liste(noms)]) : tx('attaque {0}', [liste(noms)]));
       if (f.fourchette) {
         phrases.push(tx('Une seule pièce attaque deux cibles : c’est une {0}{1}.', [
           f.piece === 'n' || f.piece === 'p' ? terme('fourchette') : terme('fourchette', tx('double attaque')),
@@ -428,7 +432,7 @@ const Expl = (() => {
         [Ps(k.devant.type, k.devant.sq), P(k.derriere.type, k.derriere.sq), terme('enfilade')]));
     }
     for (const sv of f.sauve.slice(0, 1)) {
-      if (f.capture) continue;
+      if (f.capture || (o.court && verbes.length >= 2)) continue;
       verbes.push(sv.bouge ? tx('met {0} à l’abri', [PMs(sv.t, sv.sq)]) : tx('protège {0}', [PM(sv.t, sv.sq)]));
     }
     const seulParade = verbes.length === 1 && f.parade;
@@ -726,6 +730,131 @@ const Expl = (() => {
     return null;
   }
 
+  /* ------------------------------------------------ l'idée d'un coup
+     L'idée tactique d'un coup, en un groupe nominal : « une fourchette sur sa
+     dame d1 et sa tour h1 », « une attaque à la découverte de ton fou e4 sur
+     sa dame c6 »… Même ordre que le test « tactique » de diagnostic0. */
+  function ideeDuCoup(f, PM, PA) {
+    const val = (x) => (x.t === 'k' ? Infinity : V(x.t));
+    if (f.fourchette) {
+      const vues = new Set();
+      const cibles = f.menaces.filter(x => x.par === f.vers && !vues.has(x.sq) && vues.add(x.sq)).sort((a, b) => val(b) - val(a));
+      const mot = f.piece === 'n' || f.piece === 'p' ? terme('fourchette') : terme('fourchette', tx('double attaque'));
+      const autres = cibles.filter(x => x.t !== 'k');
+      if (cibles.length > autres.length && autres.length) return tx('une {0} avec échec sur {1}', [mot, PA(autres[0].t, autres[0].sq)]);
+      return tx('une {0} sur {1}', [mot, liste(autres.slice(0, 2).map(x => PA(x.t, x.sq)))]);
+    }
+    const dec = f.decouvertes.filter(x => V(x.t) >= 300).sort((a, b) => val(b) - val(a))[0];
+    if (dec) {
+      if (dec.t === 'k') return tx('un {0}', [terme('découverte', tx('échec à la découverte'))]);
+      return tx('une {0} de {1} sur {2}', [terme('découverte', tx('attaque à la découverte')), PM(dec.parT, dec.par), PA(dec.t, dec.sq)])
+        + (f.echec ? tx(', avec échec') : '');
+    }
+    const cl = f.clouages.find(k => f.menaces.some(x => x.sq === k.cloue.sq));
+    if (cl) return tx('un {0} de {1} sur {2}', [terme('clouage'), PA(cl.cloue.type, cl.cloue.sq), PA(cl.contre.type, cl.contre.sq)]);
+    const en = f.enfilades[0];
+    if (en) return tx('une {0} sur {1} et {2}', [terme('enfilade'), PA(en.devant.type, en.devant.sq), PA(en.derriere.type, en.derriere.sq)]);
+    const vise = f.menaces.filter(x => x.t !== 'k' && x.t !== 'p').sort((a, b) => V(b.t) - V(a.t))[0];
+    /* une prise avec échec : l'idée est la prise (un échange de dames, par exemple) */
+    if (f.echec && f.capture && V(f.capture.t) >= 300) return tx('prendre {0} avec échec', [PA(f.capture.t, f.capture.sq)]);
+    if (f.echec && vise) return tx('un échec qui attaque aussi {0}', [PA(vise.t, vise.sq)]);
+    if (f.mat) return tx('un {0}', [terme('mat', tx('échec et mat'))]);
+    return '';
+  }
+  /* La branche « le coup a une idée » de diagnostic0. Rend { corps, conseil }
+     (et remplit out : type, flèches, suite montrée), ou null pour laisser
+     passer aux branches suivantes : l'idée perd du matériel, mais le
+     meilleur coup en perdait autant. */
+  function ideeTactique(f, d, o) {
+    const { PM, PA, T, sA, sB, totA, totB, apres, out, montrerA } = o;
+    const L = d.lecteur, c = d.couleur;
+    const idee = ideeDuCoup(f, PM, PA);
+    const debut = idee ? T(tx('Ton idée : {0}.', [idee]), tx('Son idée : {0}.', [idee])) : '';
+    const longue = (n) => n >= niveauJoueur().suiteLongue;
+    const best = d.meilleur ? sanDe(d.fen, d.meilleur) : null;
+    const mb = best ? mvTxt(d.fen, best, 'good') : '';
+    /* « Le moteur préférait 7…0-0 : tu mets ton roi à l'abri (+1,2 contre +0,4 après ton coup). » */
+    const prefere = () => {
+      if (!best) return '';
+      const r = analyserCoup(d.fen, d.meilleur, d.prec);
+      const ce = r && !r.roque ? phraseCoup(r, { lecteur: L, sujet: '', verbes: true, utile: true }) : '';
+      const quoi = ce ? tx(' : il {0}', [ce]) : r && r.roque ? T(tx(' : tu mets ton roi à l’abri'), tx(' : il met son roi à l’abri')) : '';
+      return T(tx('Le moteur préférait {0}{1} ({2} contre {3} après ton coup).', [mb, quoi, evalChiffre(d.evalAvant), evalChiffre(d.evalApres)]),
+        tx('Le moteur préférait {0}{1} ({2} contre {3} après son coup).', [mb, quoi, evalChiffre(d.evalAvant), evalChiffre(d.evalApres)]));
+    };
+    const n0 = out.fleches.length;
+    if (d.meilleur) out.fleches.push([d.meilleur, 'bon']);
+    out.type = 'moins_precis';
+    /* sans suite : l'idée, l'avance, et ce que le moteur préférait */
+    if (!sA) {
+      return { corps: (debut ? debut + ' ' : '') + T(tx('Tu restes largement devant ({0}).', [evalChiffre(d.evalApres)]),
+        tx('Il reste largement devant ({0}).', [evalChiffre(d.evalApres)])) + (best ? ' ' + prefere() : ''), conseil: '' };
+    }
+    const refutee = totA <= -1 && sB && totB - totA >= 1;
+    if (totA <= -1 && !refutee) { out.type = 'autre'; out.fleches.length = n0; return null; }
+    /* ce qui était mieux : la bonne suite, si elle gagnait plus */
+    const mieux = (mais) => {
+      if (!(sB && totB >= 1 && totB - totA >= 1)) return best ? prefere() : '';
+      const n = Math.floor(sB.k / 2) + 1, gain = gainDit(sB, totB), m0 = mvTxt(d.fen, sB.coups[0].san, 'good');
+      if (longue(n)) return tx('{0} {1}, mais au bout de {2} coups : {3}.', [m0, gain, n, suiteTxt(sB, sB.k, '')]);
+      if (n <= 1) return mais ? tx('Mais {0} {1}.', [m0, gain]) : tx('{0} {1}.', [m0, gain]);
+      return mais ? tx('Mais {0} {1} en {2} coups : {3}.', [m0, gain, n, suiteTxt(sB, sB.k, '')])
+        : tx('{0} {1} en {2} coups : {3}.', [m0, gain, n, suiteTxt(sB, sB.k, '')]);
+    };
+    const montrerB = () => {
+      if (sB && totB >= 1 && totB - totA >= 1) {
+        out.montre = { cote: 'b', fen: d.fen, coups: sB.coups.slice(0, sB.k + 1).map(uciDe), perdus: sB.perdus, gagnes: sB.gagnes, promos: promosDe(sB) };
+      }
+    };
+    const premier = sA.coups[0];
+    const p0 = premier ? mvTxt(apres, premier.san, 'bad') : '';
+    const conseilChercher = tx('Quand tu as trouvé un bon coup, cherche encore : il y en a peut-être un meilleur.');
+    if (refutee) {
+      /* elle se retourne contre toi : mêmes mots que la perte dans une suite */
+      out.type = 'idee_refutee';
+      const nAdv = Math.floor(sA.k / 2) + 1;
+      const cout = perteDite(sA, f.capture ? [f.capture.t] : []);
+      const perte = cout.dit || tx('tu perds {0}', [npts(-totA)]);
+      const quand = nAdv <= 1 ? tx('Tout de suite, {0}', [perte]) : tx('En {0} coups, {1}', [nAdv, perte]);
+      montrerA(sA.k >= 0 ? sA.k : 1);
+      if (d.punition) out.fleches.push([d.punition, 'menace']);
+      const suiteMieux = mieux(false);
+      if (longue(nAdv)) {
+        out.long = true;
+        return { corps: (debut ? debut + ' ' : '') + tx('Elle a une faille difficile à voir : {0}.', [tx('en {0} coups, {1}', [nAdv, perte])])
+          + ' ' + tx('C’est difficile à voir à ton niveau : rejoue la suite pour comprendre.'), conseil: '' };
+      }
+      const f0 = analyserCoup(apres, uciDe(premier), f.m);
+      const detail = sA.k >= 1 ? ' ' + tx('{0} : {1}.', [quand, suiteTxt(sA, sA.k, '')]) : '';
+      return { corps: (debut ? debut + ' ' : '') + tx('Mais {0}', [phraseCoup(f0, { lecteur: L, sujet: p0, court: true })]) + detail
+        + (suiteMieux ? ' ' + suiteMieux : ''),
+      conseil: tx('Avant de jouer, regarde la meilleure réponse de l’adversaire : ses échecs, ses prises, ses attaques.') };
+    }
+    if (totA === 0) {
+      /* elle est parée */
+      montrerB();
+      /* l'échange qui la pare, jusqu'à ce que les comptes soient revenus à zéro */
+      const fini = sA.soldes.findIndex((v, i) => v === 0 && sA.coups.slice(0, i + 1).some(m => m.captured));
+      const echange = sA.k >= 0 ? ' (' + suiteTxt(sA, fini >= 0 ? fini : sA.k, '') + ')' : '';
+      const s2 = mieux(false);
+      return { corps: (debut ? debut + ' ' : '') + tx('Mais {0} la pare : tu n’as rien gagné{1}.', [p0, echange]) + (s2 ? ' ' + s2 : ''),
+        conseil: conseilChercher };
+    }
+    /* elle marche : ce qu'elle rapporte, ce que ton coup a pris compris */
+    montrerB();
+    const S = lireSuite(d.fen, [f.uci].concat(sA.coups.map(uciDe)), c);
+    const { P, G: Gs } = simplifier(S.perdus, S.gagnes);
+    const pr = S.promos.filter(m => m.color === c)[0];
+    let mots = !Gs.length ? '' : P.length ? tx('{0} contre {1}', [piecesMots(Gs, false), piecesMots(P, true)]) : piecesMots(Gs, false);
+    if (pr) mots = mots ? tx('{0} et une dame', [mots]) : tx('une dame');
+    mots = mots || npts(totA);
+    const n = Math.floor(S.k / 2) + 1;
+    const gagne = S.k >= 1 ? tx('Elle marche : tu gagnes {0} en {1} coups : {2}.', [mots, n, suiteTxt(S, S.k, '')])
+      : tx('Elle marche : tu gagnes {0}.', [mots]);
+    const s2 = mieux(true);
+    return { corps: (debut ? debut + ' ' : '') + gagne + (s2 ? ' ' + s2 : ''), conseil: conseilChercher };
+  }
+
   /* ------------------------------------------------ pourquoi c'est faux
      d : { fen, uci, san, couleur, lecteur, evalAvant, evalApres (pdv du
      joueur), perte, meilleur (uci), punition (uci : meilleure réponse),
@@ -921,18 +1050,17 @@ const Expl = (() => {
       return false;
     };
     while (pieceAp.length && offerte(pieceAp[0])) pieceAp.shift();
-    /* Le coup a une vraie idée et la position reste gagnante : ce n'est
-       pas une faute, juste moins précis que le premier choix du moteur. */
+    /* Le coup a une vraie idée (fourchette, découverte, clouage…) et la
+       position reste gagnante. On nomme l'idée, on dit ce qu'elle donne dans
+       la suite (elle marche, elle est parée, ou elle se retourne contre toi)
+       et ce qui était mieux. Quand elle perd du matériel que le meilleur coup
+       ne perdait pas, c'est une vraie erreur (idee_refutee). */
     const tactique = (r) => r && (r.mat || r.fourchette || r.decouvertes.some(x => V(x.t) >= 300)
       || r.clouages.some(k => r.menaces.some(x => x.sq === k.cloue.sq)) || r.enfilades.length
       || (r.echec && r.menaces.some(x => x.t !== 'k' && x.t !== 'p')));
     if (d.evalApres >= 300 && tactique(f) && !pieceAp.length) {
-      const best = d.meilleur ? sanDe(d.fen, d.meilleur) : null;
-      out.type = 'moins_precis';
-      if (d.meilleur) out.fleches.push([d.meilleur, 'bon']);
-      return fin(T(tx('Ton coup a une vraie idée, et tu restes largement devant ({0} pour toi).', [evalChiffre(d.evalApres)]),
-        tx('Son coup a une vraie idée, et il reste largement devant ({0} pour lui).', [evalChiffre(d.evalApres)]))
-        + (best ? ' ' + tx('{0} était seulement un peu plus fort ({1}).', [mvTxt(d.fen, best, 'good'), evalChiffre(d.evalAvant)]) : ''));
+      const r = ideeTactique(f, d, { PM, PA, T, sA, sB, totA, totB, apres, out, montrerA });
+      if (r) return fin(r.corps, r.conseil);
     }
     if (pieceAp.length) {
       const x = pieceAp[0];
@@ -1416,6 +1544,7 @@ const Expl = (() => {
     ouverture: tx('Dans l’ouverture, chaque coup compte : sors tes cavaliers et tes fous, prends le centre, roque tôt, et ne bouge ni ta dame ni ton roi sans raison.'),
     reprise_oubliee: tx('Quand l’adversaire vient de prendre, regarde d’abord si tu peux reprendre : sinon, tu as simplement une pièce de moins.'),
     perte_suite: tx('Avant de jouer, imagine la meilleure réponse de l’adversaire, puis la suite : ce qui ne se perd pas tout de suite peut se perdre deux coups plus loin.'),
+    idee_refutee: tx('Avant de jouer, imagine la meilleure réponse de l’adversaire, puis la suite : ce qui ne se perd pas tout de suite peut se perdre deux coups plus loin.'),
     gain_manque: tx('À chaque coup, cherche d’abord tes coups forcés : échecs, prises, attaques. Un gain de matériel était là.'),
     menace_mat: tx('Après chaque coup, demande-toi quelle menace tu laisses : une pièce qui vise ton roi peut menacer mat.'),
     ligne_ouverte: tx('Quand une pièce bouge, regarde quelles lignes elle ouvre : un fou, une tour ou une dame adverse peuvent passer.'),

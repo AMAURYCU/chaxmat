@@ -377,7 +377,10 @@ camps.
   calcul ne se fait qu'une fois. L'explication s'appuie dessus : « en deux coups, tu
   perds ton cavalier », « 22.Fd5+ gagnait sa tour », une menace de mat, une ligne
   que ton coup ouvre, une pièce qui ne peut pas reprendre parce qu'elle garde
-  autre chose, une reprise oubliée. Sur l'échiquier, les coups de la suite sont des
+  autre chose, une reprise oubliée. Quand ton coup avait une idée tactique
+  (fourchette, découverte, clouage…), le bilan la nomme et dit, suite à l'appui, si
+  elle marche, si elle est parée ou si elle se retourne contre toi, puis ce qui
+  était mieux. Sur l'échiquier, les coups de la suite sont des
   flèches numérotées 1, 2, 3, 4, et le compte des pièces prises s'affiche au bout.
   « La punition » et « La bonne suite » rejouent ces suites coup par coup. Sur un
   appareil lent, le calcul se limite aux trois plus grosses erreurs ; en mode fichier
