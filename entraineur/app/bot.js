@@ -467,8 +467,10 @@
     const tot = liste.reduce((a, x) => a + poids(x), 0);
     if (!(tot > 0)) return liste[0];
     let r = alea() * tot;
-    for (const x of liste) { r -= poids(x); if (r <= 0) return x; }
-    return liste[liste.length - 1];
+    /* un élément de poids nul n'est jamais tiré, même si le hasard tombe sur zéro */
+    let dernier = liste[0];
+    for (const x of liste) { const w = poids(x); if (!(w > 0)) continue; dernier = x; r -= w; if (r <= 0) return x; }
+    return dernier;
   }
 
   /* ------------------------------------------------------------- le niveau
@@ -479,7 +481,7 @@
      `e` de 1 à 3 points (erreurs), `i` de 0,5 à 1 (imprécisions). À 426 Elo
      de moyenne : 7,1 %, 13,2 % et 12,5 % des coups ; à 262 : 9,6 %, 17 % et
      13,7 %. Au-delà de 500, c'est une extrapolation. Ces pentes règlent
-     le niveau du bot standard (ajustementElo) et l'Elo estimé d'après les
+     le niveau du bot standard (ajusterElo) et l'Elo estimé d'après les
      gaffes (jouer.js). */
   const REF = { elo: 426, g: 0.0706, e: 0.132, i: 0.125 };
   const PENTE = { g: 560, e: 650, i: 1800 };
@@ -1025,24 +1027,49 @@
       -0.8993, -0.3365, -0.056, -0.3314, -0.1739, -0.6484, 1.3099, 0.2261, 0.4205, 1.2683, -2.3414, -0.2238,
       0.3158],
   };
-  /* Le niveau. Le modèle joue comme un joueur de `elo0`. Pour un autre Elo,
-     on déplace ce qui fait la force d'un joueur : la part des gaffes, des
-     erreurs et des imprécisions, chacune avec sa pente mesurée (PENTE : les
-     gaffes sont divisées par e tous les 560 Elo, les erreurs tous les 650,
-     les imprécisions tous les 1 800). Le goût pour tel ou tel coup, à perte
-     égale, ne change pas. Au-delà de 500 Elo, c'est une extrapolation. */
-  function ajustementElo(perte, elo) {
+  /* Le niveau. Le modèle dit ce que ferait un joueur de `elo0` dans la
+     position : en particulier la part de gaffes et d'erreurs qu'elle
+     appelle (une position difficile en appelle plus qu'une position
+     simple). Pour un autre Elo, ces deux parts sont multipliées avec les
+     pentes mesurées (PENTE : les gaffes sont divisées par e tous les 560
+     Elo, les erreurs tous les 650), et le reste va aux coups normaux, de
+     plus en plus aux meilleurs d'entre eux : c'est la netteté de l'ancienne
+     règle (34 centipions à 426 Elo, divisés par e tous les 900 Elo), qui
+     avait été calibrée par simulation. Le goût pour tel ou tel coup, à
+     perte égale, ne change pas. Au-delà de 500 Elo, c'est une
+     extrapolation. `p0` : les probabilités du modèle ; rend celles du niveau. */
+  const NETTETE = { t0: 34, pente: 900 };
+  function ajusterElo(p0, pertes, elo) {
     const d = Math.max(100, Math.min(2400, elo || MODELE_STD.elo0)) - MODELE_STD.elo0;
-    const pente = perte >= 300 ? PENTE.g : perte >= 100 ? PENTE.e : perte >= 50 ? PENTE.i : 0;
-    return pente && d ? -d / pente : 0;
+    if (!d || !p0.every(Number.isFinite)) return p0;
+    let g0 = 0, e0 = 0, n0 = 0;
+    pertes.forEach((v, j) => { if (v >= 300) g0 += p0[j]; else if (v >= 100) e0 += p0[j]; else n0 += p0[j]; });
+    if (!(n0 > 0)) return p0;
+    let g = g0 * Math.exp(-d / PENTE.g), e = e0 * Math.exp(-d / PENTE.e);
+    /* plus faible que la référence : jamais plus de neuf fautes sur dix
+       (ou autant que la position en appelait déjà) */
+    const plafond = Math.max(0.9, g0 + e0);
+    if (g + e > plafond) { const k = plafond / (g + e); g *= k; e *= k; }
+    const fg = g0 ? g / g0 : 0, fe = e0 ? e / e0 : Math.exp(-d / PENTE.e);
+    /* Les coups normaux. Plus fort que la référence, aucun n'est moins joué
+       qu'une erreur (sinon un coup qui perd 0,9 point deviendrait plus rare
+       qu'un coup qui en perd 1) : chacun garde au moins la part `sol`, et
+       le reste va aux meilleurs, d'autant plus nettement que l'Elo monte. */
+    const net = (100 / NETTETE.t0) * (Math.exp(d / NETTETE.pente) - 1);
+    const fond = d > 0 ? Math.exp(-net) : 0;
+    const sol = d > 0 ? Math.min(fe, (1 - g - e) / n0) : 0;
+    const nets = pertes.map((v, j) => (v < 100 ? p0[j] * Math.max(0, Math.exp(-net * v / 100) - fond) : 0));
+    const n = nets.reduce((a, v) => a + v, 0), reste = 1 - g - e - n0 * sol;
+    return pertes.map((v, j) => (v >= 300 ? p0[j] * fg : v >= 100 ? p0[j] * fe
+      : p0[j] * sol + (n > 0 ? nets[j] * reste / n : p0[j] * reste / n0)));
   }
-  /* Le score de chaque coup candidat (t : ce que rend traitsPosition). */
-  function scoresStandard(t, elo, ply) {
+  /* La probabilité de chaque coup candidat pour le bot standard (t : ce que
+     rend traitsPosition). Sert aussi à comparer le bot personnalisé au bot
+     standard. */
+  function probasStandard(t, elo, ply) {
     const w = ply < 8 ? MODELE_STD.wOuv : MODELE_STD.w;
-    return t.X.map((x, j) => produit(w, x) + ajustementElo(t.pertes[j], elo));
+    return ajusterElo(softmax(t.X.map(x => produit(w, x))), t.pertes, elo);
   }
-  /* En probabilités, pour comparer le bot personnalisé au bot standard. */
-  const probasStandard = (r, elo, ply) => softmax(scoresStandard(r, elo, ply));
   /* Mesures sur des positions : vraisemblance moyenne du coup joué, coup
      joué dans le premier choix ou les trois premiers, part de gaffes
      prévue et observée. `probas(r)` : probabilité de chaque candidat. */
@@ -1077,20 +1104,20 @@
     for (const m of ['modele', 'regle']) out[m] = Object.fromEntries(['ll', 'top1', 'top3', 'gaffesPrevues', 'gaffesObservees'].map(c => [c, moy(res[m], c)]));
     return out;
   }
-  /* Le tirage du coup, d'après les scores. `reglage` (thème « finales ») :
+  /* Le tirage du coup, d'après les probabilités. `reglage` (thème « finales ») :
      le bot échange volontiers (une prise que l'adversaire reprend aussitôt),
      surtout les dames, et se trompe deux fois moins avant d'y être, pour
      que la partie arrive jusqu'à la finale. Renvoie { uci, sorte, perte }. */
-  function tirerCoup(t, sc, fen, alea, reglage) {
+  function tirerCoup(t, p, fen, alea, reglage) {
     if (reglage && reglage.simplifier) {
+      p = p.slice();
       t.ucis.forEach((u, j) => {
         const m = jouerUci(new Echecs(fen), u), suite = (t.lignes[j].pv || [])[1];
         /* un échange qui ne coûte rien : sinon on encouragerait à donner une pièce */
-        if (m && m.captured && suite && suite.slice(2, 4) === m.to && t.pertes[j] < 100) sc[j] += Math.log(m.captured === 'q' ? 8 : 4);
-        if (reglage.avantFinale && t.pertes[j] >= 100) sc[j] += Math.log(0.5);
+        if (m && m.captured && suite && suite.slice(2, 4) === m.to && t.pertes[j] < 100) p[j] *= (m.captured === 'q' ? 8 : 4);
+        if (reglage.avantFinale && t.pertes[j] >= 100) p[j] *= 0.5;
       });
     }
-    const p = softmax(sc);
     const j = tirer(t.ucis.map((u, k) => k), (k) => p[k], alea);
     const perte = t.pertes[j];
     return { uci: t.ucis[j], sorte: perte >= 300 ? 'gaffe' : perte >= 100 ? 'erreur' : 'normal', perte };
@@ -1107,7 +1134,7 @@
       return m ? { uci: uciDe(m), sorte: 'seul', perte: 0 } : null;
     }
     if (t.ucis.length === 1) return { uci: t.ucis[0], sorte: 'seul', perte: 0 };
-    return tirerCoup(t, scoresStandard(t, elo, ply), fen, alea, reglage);
+    return tirerCoup(t, probasStandard(t, elo, ply), fen, alea, reglage);
   }
   /* Le coup du bot personnalisé : ses poids à lui, appris sur tes adversaires. */
   function choisirPerso(lignes, fen, prec, ply, modele, ctx, alea, reglage) {
@@ -1116,7 +1143,7 @@
     if (!t) return null;
     if (t.ucis.length === 1) return { uci: t.ucis[0], sorte: 'seul', perte: 0 };
     const Xm = adapter(modele, t.X);
-    return tirerCoup(t, modele.H ? scoresReseau(modele, Xm) : Xm.map(x => produit(modele.w, x)), fen, alea, reglage);
+    return tirerCoup(t, softmax(modele.H ? scoresReseau(modele, Xm) : Xm.map(x => produit(modele.w, x))), fen, alea, reglage);
   }
   /* En partie libre, le bot standard ne récite pas la théorie : entre 200 et
      500 Elo, quand la position est dans le livre, le coup joué est un coup du
@@ -1216,7 +1243,7 @@
   racine.Bot = {
     LIVRE, normaliser, comprendre, arbre, cleDe, lignesDe, positionsDef, varianteSuivie, tirer,
     cible, choisir, attrait, tempsReflexion, probaAbandon, REF, PENTE,
-    MODELE_STD, scoresStandard, probasStandard, ajustementElo, suitLivre, viseUnePiece,
+    MODELE_STD, probasStandard, ajusterElo, suitLivre, viseUnePiece,
     THEMES, motifsDuCoup, occasions, choisirOccasion, majNiveau,
     TRAITS, traitsPosition, entrainer, mesurer, valider, choisirPerso, softmax, produit,
     entrainerReseau, scoresReseau, probasModele, nbEntrees,

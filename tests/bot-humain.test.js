@@ -129,15 +129,25 @@ test('code rangé avec la position : réutilisé, ou recalculé s’il est ancie
   assert.ok(t3.cout.c.every(v => (v & 32768) !== 0));
 });
 
-test('ajustementElo : nul à l’Elo de référence, négatif au-dessus, plafonné', () => {
+test('ajusterElo : la part des gaffes et des erreurs suit l’Elo, le reste va aux meilleurs coups', () => {
   const e0 = Bot.MODELE_STD.elo0;
-  for (const p of [0, 60, 150, 400]) assert.ok(Bot.ajustementElo(p, e0) === 0, String(p)); /* -0 accepté */
-  const [g, e, i] = [400, 150, 60].map(p => Bot.ajustementElo(p, 1200));
-  assert.ok(g < 0 && e < 0 && i < 0);
-  assert.ok(Bot.ajustementElo(20, 1200) === 0);
-  assert.ok(Math.abs(g) > Math.abs(e) && Math.abs(e) > Math.abs(i));
-  assert.ok(Bot.ajustementElo(400, 200) > 0);
-  assert.strictEqual(Bot.ajustementElo(400, 2400), Bot.ajustementElo(400, 3000));
+  /* cinq coups : le meilleur, un presque aussi bon, une imprécision, une erreur, une gaffe */
+  const pertes = [0, 20, 60, 150, 400], p0 = [0.3, 0.25, 0.15, 0.2, 0.1];
+  const somme = (p) => p.reduce((a, v) => a + v, 0);
+  assert.deepStrictEqual(Bot.ajusterElo(p0, pertes, e0), p0);
+  assert.deepStrictEqual(Bot.ajusterElo(p0, pertes, undefined), p0);
+  const haut = Bot.ajusterElo(p0, pertes, 1200), d = 1200 - e0;
+  assert.ok(Math.abs(somme(haut) - 1) < 1e-9);
+  assert.ok(Math.abs(haut[4] - 0.1 * Math.exp(-d / Bot.PENTE.g)) < 1e-9, 'les gaffes suivent leur pente');
+  assert.ok(Math.abs(haut[3] - 0.2 * Math.exp(-d / Bot.PENTE.e)) < 1e-9, 'les erreurs aussi');
+  assert.ok(haut[0] > p0[0] && haut[2] / haut[0] < p0[2] / p0[0], 'parmi les coups normaux, le meilleur prend plus de place');
+  const bas = Bot.ajusterElo(p0, pertes, 150);
+  assert.ok(Math.abs(somme(bas) - 1) < 1e-9);
+  assert.ok(bas[4] > p0[4] && bas[3] > p0[3], 'plus de fautes sous la référence');
+  /* une position où presque tout est une faute : jamais plus de neuf sur dix */
+  const pire = Bot.ajusterElo([0.1, 0.5, 0.4], [0, 150, 400], 100);
+  assert.ok(pire[1] + pire[2] <= 0.9 + 1e-9 && Math.abs(somme(pire) - 1) < 1e-9);
+  assert.deepStrictEqual(Bot.ajusterElo(p0, pertes, 2400), Bot.ajusterElo(p0, pertes, 3000));
 });
 
 test('MODELE_STD : poids complets, indices d’Elo à zéro', () => {
@@ -204,7 +214,6 @@ test('pendule presque à zéro : le bot ne prend jamais plus que la moitié de c
 });
 
 test('sans Elo, le bot standard joue au niveau de référence (pas de NaN)', () => {
-  assert.strictEqual(Bot.ajustementElo(400, undefined), 0);
   assert.ok(Math.abs(Bot.suitLivre(undefined) - 0.62) < 1e-9);
   const prec = { from: 'f8', to: 'c5' };
   const tire = (elo) => { const a = mulberry32(5); return Array.from({ length: 40 }, () => Bot.choisir(lignesDe(COUPS_A), FEN_A, elo, 8, prec, a).uci); };
@@ -228,4 +237,24 @@ test('thème « finales » : un échange n’est encouragé que s’il ne coûte
 test('une promotion n’est pas un « coup de pion du bord »', () => {
   const t = Bot.traitsPosition('8/P6k/8/8/8/8/7K/8 w - - 0 60', 'h8h7', lignesDe([['a7a8q', 900], ['h2g2', 0]]), { elo: 400, reste: null, ply: 118 });
   assert.strictEqual(t.X[t.ucis.indexOf('a7a8q')][Bot.TRAITS.indexOf('pion_bord')], 0);
+});
+
+test('ajusterElo : plus l’Elo monte, plus un coup coûteux est rare — sans saut entre 0,99 et 1 point', () => {
+  const pertes = [0, 60, 99, 100, 400], p0 = [0.40, 0.20, 0.15, 0.15, 0.10];
+  for (const elo of [700, 1000, 1500, 2000, 2400]) {
+    const p = Bot.ajusterElo(p0, pertes, elo);
+    assert.ok(Math.abs(p.reduce((a, v) => a + v, 0) - 1) < 1e-9, 'somme à ' + elo);
+    /* à part de départ égale, le coup à 0,99 point n'est jamais plus rare que celui à 1 point */
+    assert.ok(p[2] >= p[3] - 1e-12, elo + ' : ' + p[2] + ' < ' + p[3]);
+    assert.ok(p[1] / p0[1] >= p[2] / p0[2] && p[0] / p0[0] >= p[1] / p0[1], 'décroissant à ' + elo);
+    assert.ok(Math.abs(p[4] - 0.10 * Math.exp(-(elo - Bot.MODELE_STD.elo0) / Bot.PENTE.g)) < 1e-9, 'gaffes à ' + elo);
+  }
+  /* une position qui appelait déjà plus de neuf fautes sur dix n'en appelle pas moins un Elo plus bas */
+  const q = Bot.ajusterElo([0.05, 0.35, 0.60], [0, 150, 400], 365);
+  assert.ok(q[1] + q[2] >= 0.95 - 1e-9);
+});
+
+test('tirer : un poids nul n’est jamais tiré', () => {
+  const l = [{ n: 'a', w: 0 }, { n: 'b', w: 1 }, { n: 'c', w: 0 }];
+  for (const r of [0, 0.5, 0.999999]) assert.strictEqual(Bot.tirer(l, x => x.w, () => r).n, 'b');
 });
