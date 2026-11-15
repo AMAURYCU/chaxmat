@@ -225,6 +225,7 @@ outils/           traductions.py : vérifier et compléter la traduction anglais
                   banc-bilan.js : mesurer ce que dit le bilan sur un fichier de parties
                   suites-moteur.py : les suites du bilan avec Stockfish natif (pour le banc)
                   avant-apres.js : page de comparaison du bilan entre deux versions
+                  bot/ : refaire l'apprentissage du bot standard et le mesurer (positions notées, indices, poids, simulation)
 package.json      les outils de développement (tests, lint, types) ; l'application
                   elle-même n'a besoin d'aucun paquet
 ```

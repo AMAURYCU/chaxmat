@@ -231,6 +231,7 @@ outils/           traductions.py: check and complete the English translation
                   banc-bilan.js: measure what the game review says on a games file
                   suites-moteur.py: the review's lines with native Stockfish (for the bench)
                   avant-apres.js: page comparing the review between two versions
+                  bot/: redo the standard bot's training and measure it (rated positions, features, weights, simulation)
 package.json      development tools (tests, lint, types); the app itself needs no
                   package
 ```
