@@ -24,6 +24,9 @@ Si tes données existent déjà sur un autre appareil, « J'ai déjà mes donné
 autre appareil » ouvre la synchronisation GitHub (voir plus bas) au lieu de tout
 refaire.
 
+Sur téléphone, les six onglets sont dans une barre fixe en bas de l'écran, à portée de
+pouce (« Parties » pour Aujourd'hui) ; elle s'efface quand le clavier est ouvert.
+
 Le niveau ajuste deux choses :
 
 - **les mots qui qualifient la précision d'une partie** (très propre, propre,

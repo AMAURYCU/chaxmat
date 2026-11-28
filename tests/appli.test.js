@@ -714,5 +714,93 @@ test('application', { timeout: 600000 }, async (t) => {
     assert.deepStrictEqual(suivi.csp, []);
   });
 
+  await t.test('onglets en bas sur téléphone', async () => {
+    const ouvrir = async (opts) => {
+      const ctx = await navigateur.newContext(Object.assign({ locale: 'fr-FR' }, opts));
+      await ctx.route(/fonts\.(googleapis|gstatic)\.com|api\.github\.com|https:\/\/([a-z]+\.)?lichess\.(org|ovh)/, (r) => r.abort());
+      const p = await ctx.newPage();
+      const sLocal = { erreurs: [], csp: [] };
+      p.on('pageerror', (e) => sLocal.erreurs.push(e.message));
+      p.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) sLocal.csp.push(m.text().slice(0, 200)); });
+      await accueil(p, s.url);
+      return { ctx, p, sLocal };
+    };
+
+    const mob = await ouvrir({ viewport: { width: 393, height: 851 }, isMobile: true });
+    try {
+      const etat = await mob.p.evaluate(() => {
+        const nav = document.querySelector('nav');
+        const nr = nav.getBoundingClientRect();
+        const bs = [...document.querySelectorAll('nav button[data-onglet]')];
+        const rects = bs.map((b) => b.getBoundingClientRect());
+        const vis = (sel) => [...document.querySelectorAll(sel)].filter((n) => getComputedStyle(n).display !== 'none').length;
+        const son = document.getElementById('btn-son');
+        return {
+          w: window.innerWidth, h: window.innerHeight, scrollW: document.documentElement.scrollWidth,
+          pos: getComputedStyle(nav).position, navTop: nr.top, navBottom: nr.bottom,
+          nb: bs.length,
+          dansEcran: rects.every((r) => r.width > 0 && r.height > 0 && r.left >= -0.5 && r.right <= window.innerWidth + 0.5 && r.top >= -0.5 && r.bottom <= window.innerHeight + 0.5),
+          ecartLarg: Math.max(...rects.map((r) => r.width)) - Math.min(...rects.map((r) => r.width)),
+          courts: vis('nav button .court'), longs: vis('nav button .long'), icones: vis('nav button .ic'),
+          sonDansNav: nav.contains(son), sonBottom: son.getBoundingClientRect().bottom,
+        };
+      });
+      assert.strictEqual(etat.pos, 'fixed');
+      assert.ok(Math.abs(etat.navBottom - etat.h) <= 2, JSON.stringify(etat));
+      assert.ok(etat.navTop > etat.h - 120, JSON.stringify(etat));
+      assert.strictEqual(etat.nb, 6);
+      assert.ok(etat.dansEcran, JSON.stringify(etat));
+      assert.ok(etat.ecartLarg <= 2, JSON.stringify(etat));
+      assert.strictEqual(etat.courts, 6);
+      assert.strictEqual(etat.longs, 0);
+      assert.strictEqual(etat.icones, 6);
+      assert.strictEqual(etat.sonDansNav, false);
+      assert.ok(etat.sonBottom < 120, JSON.stringify(etat));
+      assert.ok(etat.scrollW <= etat.w, JSON.stringify(etat));
+
+      await mob.p.focus('#pseudo');
+      assert.strictEqual(await mob.p.isVisible('nav'), false, 'barre cachée pendant la saisie');
+      await mob.p.evaluate(() => document.activeElement.blur());
+      assert.strictEqual(await mob.p.isVisible('nav'), true, 'barre revenue après le focus');
+
+      await mob.p.locator('nav button .court', { hasText: 'Progrès' }).click();
+      await mob.p.waitForFunction(() => document.getElementById('p-progression').classList.contains('actif'));
+      assert.strictEqual(await mob.p.getAttribute('nav button[data-onglet="progression"]', 'aria-selected'), 'true');
+
+      await mob.p.setViewportSize({ width: 360, height: 740 });
+      await mob.p.click('nav button[data-onglet="jour"]');
+      assert.ok(await mob.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'pas de débordement à 360 px');
+
+      assert.deepStrictEqual(mob.sLocal.erreurs, []);
+      assert.deepStrictEqual(mob.sLocal.csp, []);
+    } finally {
+      await mob.ctx.close();
+    }
+
+    const ordi = await ouvrir({ viewport: { width: 1280, height: 800 } });
+    try {
+      const d = await ordi.p.evaluate(() => {
+        const nav = document.querySelector('nav');
+        const nr = nav.getBoundingClientRect();
+        const vis = (sel) => [...document.querySelectorAll(sel)].filter((n) => getComputedStyle(n).display !== 'none').length;
+        return {
+          pos: getComputedStyle(nav).position, top: nr.top, bottom: nr.bottom,
+          longs: vis('nav button .long'), courts: vis('nav button .court'), icones: vis('nav button .ic'),
+          scrollW: document.documentElement.scrollWidth, w: window.innerWidth,
+        };
+      });
+      assert.notStrictEqual(d.pos, 'fixed');
+      assert.ok(d.top >= 0 && d.bottom < 120, JSON.stringify(d));
+      assert.strictEqual(d.longs, 6);
+      assert.strictEqual(d.courts, 0);
+      assert.strictEqual(d.icones, 0);
+      assert.ok(d.scrollW <= d.w, JSON.stringify(d));
+      assert.deepStrictEqual(ordi.sLocal.erreurs, []);
+      assert.deepStrictEqual(ordi.sLocal.csp, []);
+    } finally {
+      await ordi.ctx.close();
+    }
+  });
+
   assert.deepStrictEqual(suivi.erreurs, [], 'aucune erreur JavaScript');
 });
