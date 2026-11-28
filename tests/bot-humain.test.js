@@ -68,9 +68,10 @@ test('probaAbandon : position jouable', () => {
   for (const cp of [-299, 0, 500]) assert.strictEqual(Bot.probaAbandon(cp, 400), 0);
 });
 test('probaAbandon : barème', () => {
-  assert.strictEqual(Bot.probaAbandon(-400, 400), 0.014);
-  assert.strictEqual(Bot.probaAbandon(-800, 400), 0.03);
-  assert.strictEqual(Bot.probaAbandon(-9995, 400), 0.048);
+  assert.strictEqual(Bot.probaAbandon(-400, 400), 0.011);
+  assert.strictEqual(Bot.probaAbandon(-800, 400), 0.031);
+  assert.strictEqual(Bot.probaAbandon(-1500, 400), 0.05);
+  assert.strictEqual(Bot.probaAbandon(-9995, 400), 0.05);
 });
 test('probaAbandon : facteur d’Elo plafonné, jamais plus de 0,15', () => {
   const a = Bot.probaAbandon(-800, 400), b = Bot.probaAbandon(-800, 1200);

@@ -251,10 +251,12 @@ une reprise en 2 à 3 secondes, un coup tranquille de milieu de partie en 8 à 9
 secondes, la fin de partie plus vite. Ça vient de 23 090 coups de parties de 10
 minutes.
 
-**Il peut abandonner.** Comme un humain : 62 % des parties entre 200 et 500 Elo
-finissent par un abandon. Le bot abandonne rarement entre −3 et −5, plus souvent en
-dessous, jamais dans le thème « finales » ni dans les premiers coups. Si tu ne veux
-pas, décoche « Le bot peut abandonner ».
+**Il peut abandonner.** Comme un humain : sur 260 parties gagnées par un joueur à
+450 Elo, ses adversaires ont abandonné (ou quitté la partie) 45 % du temps au lieu
+d'attendre le mat. À chaque coup, le bot abandonne 1 % du temps entre −3 et −5,
+3 % entre −5 et −10, 5 % au-delà ; jamais dans une position qui se défend, ni dans
+le thème « finales », ni dans les premiers coups. Si tu ne veux pas, décoche « Le bot
+peut abandonner ».
 
 **Le livre d'ouvertures.** En partie libre, le bot ne récite plus la théorie : à 400
 Elo, il suit le livre environ 6 fois sur 10 à chaque coup, comme les joueurs de ce

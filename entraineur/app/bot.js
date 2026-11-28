@@ -1266,18 +1266,22 @@
     return Math.max(Math.min(500, reste / 2), Math.min(t, reste / 10));
   }
 
-  /* Un humain abandonne parfois. Mesuré sur 476 parties entre 200 et 500 Elo
-     (62 % finissent par un abandon) : à chacun de leurs tours, les joueurs
-     abandonnent 0,6 % du temps entre −1 et −3 points d'évaluation, 1,4 %
-     entre −3 et −5, environ 3 % en dessous de −5 et 4,8 % quand un mat forcé
-     contre eux est annoncé (≤ −9000 cp). On ne garde pas les abandons « de
-     mauvaise humeur » en position jouable (> −300 cp) : le bot ne lâche pas
-     tant que la partie se défend. Le facteur d'Elo est une extrapolation :
-     la mesure s'arrête à 500 Elo, on suppose que les joueurs plus forts
-     abandonnent plus vite (jusqu'à trois fois plus, plafonné). */
+  /* Un humain abandonne parfois. Mesuré sur les 260 parties que
+     l'utilisateur a gagnées (chess.com, adversaires de 200 à 500 Elo, par
+     abandon, partie quittée ou mat) : ses adversaires ont abandonné 45 % du
+     temps. À chacun de leurs tours, à partir du 16e demi-coup, ils
+     abandonnent 1,1 % du temps entre −3 et −5 points d'évaluation, 3,1 %
+     entre −5 et −10, 5 % au-delà (mat annoncé compris), sur 4 721 positions
+     notées à 20 000 nœuds. Une première mesure (476 parties) donnait 1,4 %,
+     3 % et 4,8 % : la tranche au-delà de −10 abandonne plus vite. On ne garde
+     pas les abandons « de mauvaise humeur » en position jouable (0,5 % au-
+     dessus de −3) : le bot ne lâche pas tant que la partie se défend. Le
+     facteur d'Elo est une extrapolation : la mesure s'arrête à 500 Elo, on
+     suppose que les joueurs plus forts abandonnent plus vite (jusqu'à trois
+     fois plus, plafonné). */
   function probaAbandon(evalCp, elo) {
-    const p = evalCp > -300 ? 0 : evalCp > -500 ? 0.014 : evalCp > -9000 ? 0.03 : 0.048;
-    return p * Math.min(3, Math.max(1, (elo || 400) / 400));
+    const p = evalCp > -300 ? 0 : evalCp > -500 ? 0.011 : evalCp > -1000 ? 0.031 : 0.05;
+    return Math.min(0.15, p * Math.min(3, Math.max(1, (elo || 400) / 400)));
   }
 
   racine.Bot = {
