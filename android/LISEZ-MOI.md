@@ -32,6 +32,9 @@ faut désinstaller, ce qui efface les données de l'appli sur le téléphone.
 L'APK ne contient aucune donnée. Au premier lancement, l'appli affiche la carte
 « Bienvenue », ou récupère tes données par la synchronisation GitHub.
 
+Elle pèse environ 29 Mo (6 Mo avant la version 2026.11.28) : l'essentiel est le modèle
+Maia3 du bot (22 Mo) et ONNX Runtime, qui le fait tourner.
+
 ## Installer sur le téléphone
 
 1. Copie l'APK sur le téléphone (Google Drive, mail, câble USB…).
