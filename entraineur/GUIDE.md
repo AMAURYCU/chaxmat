@@ -132,8 +132,15 @@ du HTML ou du code s'affiche tel quel, sans jamais s'exécuter.
 
 ## Entraînement
 
-Cinq blocs : tes erreurs d'ouverture, tes gaffes en jeu, tes répertoires, les quiz
-d'ouverture, et les mats et finales.
+**Ma séance du jour.** En haut de l'onglet, une séance courte tire jusqu'à 15 exercices
+pour la journée : tes erreurs d'ouverture d'abord (au plus 5), puis tes gaffes en jeu.
+Elle reste fixée jusqu'au lendemain, pour reprendre là où tu t'es arrêté. La pastille de
+l'onglet indique ce qu'il reste à faire ; une fois finie, des boutons proposent la suite
+(répertoire, quiz).
+
+Cinq blocs en dessous : tes erreurs d'ouverture, tes gaffes en jeu, tes répertoires,
+les quiz d'ouverture, et les mats et finales. Les gaffes sont classées par utilité : les
+plus récentes, les plus chères et les fautes que tu refais souvent passent d'abord.
 
 L'entraînement sur un répertoire avance ligne par ligne. À chaque position, il faut
 retrouver tes coups ; l'adversaire joue ses réponses préparées. Le menu « Réviser »

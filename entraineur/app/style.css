@@ -471,7 +471,17 @@ button.lien-gaffe:hover{border-color:var(--accent);color:var(--accent-2)}
 .bloc-h{display:flex;align-items:center;gap:10px;margin:0 0 6px}
 .bloc-h h3{margin:0}
 .bloc-ent > .sous{margin:0 0 14px;max-width:70ch}
+.bloc-ent > .sous + .sous{margin-top:-8px}
 .bloc-ent .tag.red:empty,.bloc-ent .tag:empty{display:none}
+.seance-jour{border-color:var(--accent);border-width:1.5px;background:var(--surface)}
+.seance-jour.seance-finie{background:var(--accent-soft)}
+.seance-meta{margin:4px 0 4px;font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  font-size:14px;font-weight:600;color:var(--ink)}
+.seance-bilan{margin:4px 0 4px;font-size:1rem;font-weight:600;color:var(--ink)}
+.seance-jour > .seance-compo{margin:0 0 14px}
+.seance-barre{max-width:340px;margin:0 0 14px}
+.seance-ctrl{margin:0}
+button.b.seance-btn{padding:12px 24px;font-size:14.5px;font-weight:700}
 .exo-item{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   padding:9px 0;border-top:1px solid var(--line);font-size:.9rem}
 .exo-item:first-child{border-top:none}

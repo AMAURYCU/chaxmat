@@ -1780,7 +1780,7 @@ function rendreEcarts() {
   }
 }
 
-function majBadges() {
+function comptesChantiers() {
   const exos = Object.values(S.d.exos || {}).filter(x => x.solution).length;
   /* Les positions de répertoire déjà travaillées et revenues à échéance. Une
      position jamais vue n'est pas « à revoir » : elle attend son premier passage. */
@@ -1792,11 +1792,22 @@ function majBadges() {
   if (typeof tousLesQuiz === 'function') {
     for (const q of tousLesQuiz()) { const e = suiviQuiz(q.cle); if (e && Rep.estDue(e.srs, maintenant)) quizDus++; }
   }
+  return { exos, aRevoir, quizDus };
+}
+
+function majBadges() {
+  const { exos, aRevoir, quizDus } = comptesChantiers();
   const dues = aRevoir + exos + quizDus;
-  const b1 = $('#badge-ent'); b1.hidden = !dues; b1.textContent = dues;
-  /* La pastille additionne deux choses très différentes ; sans cette
-     infobulle, le chiffre ne se retrouvait nulle part dans la page. */
-  b1.title = dues ? tx('{0} exercice(s) + {1} position(s) de répertoire + {2} quiz à revoir', [exos, aRevoir, quizDus]) : '';
+  const reste = restantsSeance(seanceDuJour()).length;
+  const b1 = $('#badge-ent'); b1.hidden = !reste; b1.textContent = reste;
+  /* La pastille montre seulement ce qui reste de la séance du jour ;
+     l'infobulle garde le détail complet de tous les chantiers. */
+  const bulle = dues
+    ? tx('Séance du jour : {0} restant(s)', [reste]) + ' — '
+      + tx('{0} exercice(s) + {1} position(s) de répertoire + {2} quiz à revoir', [exos, aRevoir, quizDus])
+    : '';
+  b1.title = bulle;
+  if (b1.parentElement) b1.parentElement.title = bulle;
   /* le badge ne compte que les vraies erreurs : hors répertoire ET mauvaises.
      Un écart jouable n'a rien à réclamer. Même définition que la liste et que
      les exercices — voir ecartsGroupes(). */
@@ -1953,26 +1964,187 @@ function ordreExo(a, b) {
     || (a.vuLe || 0) - (b.vuLe || 0)
     || (b.perte || 0) - (a.perte || 0);
 }
-const exosDe = (type) => Object.values(S.d.exos || {})
-  .filter(x => x.type === type && x.solution)
-  .sort(ordreExo);
+/* ---------- utilité d'une gaffe ----------
+   Trois facteurs multipliés (avec planchers pour qu'aucun n'efface les autres) :
+   — récence (demi-vie 30 jours) : une gaffe de la semaine reflète ton jeu actuel,
+     tandis qu'une gaffe vieille de 90 jours pèse huit fois moins ;
+   — coût (perte en cp plafonnée à 900, soit une dame ; un mat manqué ou encaissé
+     vaut le plafond) : plancher 0,3 + 0,7 × coût pour qu'une pièce perdue passe
+     nettement devant un demi-pion sans écraser la récence ;
+   — habitude (part de sa catégorie dans tes gaffes des 60 derniers jours) :
+     jusqu'à ×1,8 quand une catégorie atteint 35 % des gaffes récentes, afin que
+     les fautes récurrentes passent devant les accidents isolés. */
+const DEMI_VIE_GAFFE_J = 30;
+const FENETRE_HABITUDE_J = 60;
+const PLAFOND_COUT_CP = 900;
+
+function contexteUtiliteGaffes(exos, jour) {
+  const ref = jour || aujourdhui();
+  const jRef = numJour(ref);
+  const compte = {};
+  let total = 0;
+  const vus = new Set();
+  for (const p of Object.values(S.d.parties || {})) {
+    if (!p.date) continue;
+    const age = jRef - numJour(p.date);
+    if (!Number.isFinite(age) || age > FENETRE_HABITUDE_J) continue;
+    for (const g of gaffesRetenues(p)) {
+      vus.add(idExoGaffe(p, g));
+      const cat = classerGaffeCache(g);
+      if (!cat) continue;
+      compte[cat] = (compte[cat] || 0) + 1;
+      total++;
+    }
+  }
+  for (const ex of (exos || [])) {
+    if (!ex || ex.type !== 'gaffe' || vus.has(ex.id) || !ex.date) continue;
+    const age = jRef - numJour(ex.date);
+    if (!Number.isFinite(age) || age > FENETRE_HABITUDE_J) continue;
+    const cat = ex.categorie || (ex.joue ? categorieExo(ex) : null);
+    if (!cat) continue;
+    compte[cat] = (compte[cat] || 0) + 1;
+    total++;
+  }
+  return { jour: ref, jRef, compte, total };
+}
+
+function utiliteGaffe(ex, contexte) {
+  if (!ex) return 0;
+  const ctx = contexte || {};
+  const jRef = ctx.jRef !== undefined ? ctx.jRef : numJour(ctx.jour || aujourdhui());
+  const ecart = ex.date ? jRef - numJour(ex.date) : NaN;
+  const age = Number.isFinite(ecart) ? Math.max(0, ecart) : 90;
+  const recence = Math.pow(0.5, age / DEMI_VIE_GAFFE_J);
+
+  const apres = ex.evalApres !== undefined && ex.evalApres !== null ? ex.evalApres : null;
+  const estMat = matManque(ex) || (apres !== null && apres <= -9000);
+  const perteEff = estMat ? Math.max(ex.perte || 0, PLAFOND_COUT_CP) : Math.max(0, ex.perte || 0);
+  const cout = 0.3 + 0.7 * (Math.min(perteEff, PLAFOND_COUT_CP) / PLAFOND_COUT_CP);
+
+  const cat = ex.categorie || (ex.type === 'gaffe' && ex.joue ? categorieExo(ex) : null);
+  let part = 0;
+  if (cat && ctx.freq && typeof ctx.freq[cat] === 'number') part = ctx.freq[cat];
+  else if (cat && ctx.compte && ctx.total > 0) part = (ctx.compte[cat] || 0) / ctx.total;
+  const habitude = 1 + 0.8 * Math.min(1, Math.max(0, part) / 0.35);
+
+  return recence * cout * habitude;
+}
+
+const vuAujourdhui = (ex, auj) => ex.dernier === auj || (!!ex.vuLe && iso(ex.vuLe) === auj);
+
+function exosDe(type) {
+  const liste = Object.values(S.d.exos || {}).filter(x => x.type === type && x.solution);
+  if (type !== 'gaffe') return liste.sort(ordreExo);
+  /* Gaffes : on garde la garantie d'ordreExo (une position retrouvée monte de
+     série et passe en bas de la pile ; à série égale, ce qui est déjà vu
+     aujourd'hui passe après), puis on trie par utilité décroissante. */
+  const auj = aujourdhui();
+  const ctx = contexteUtiliteGaffes(liste, auj);
+  const notes = new Map(liste.map(x => [x.id, utiliteGaffe(x, ctx)]));
+  return liste.sort((a, b) => (a.serie || 0) - (b.serie || 0)
+    || (vuAujourdhui(a, auj) ? 1 : 0) - (vuAujourdhui(b, auj) ? 1 : 0)
+    || (notes.get(b.id) - notes.get(a.id))
+    || (a.vuLe || 0) - (b.vuLe || 0)
+    || (b.perte || 0) - (a.perte || 0));
+}
+
+/* ---------- ma séance du jour ----------
+   Jusqu'à 15 exercices fixés pour la journée : d'abord les erreurs d'ouverture
+   (5 au plus), puis les gaffes les plus utiles, sans répéter une position.
+   Rouvrir l'appli le même jour reprend où tu t'es arrêté ; le lendemain, une
+   nouvelle séance est tirée. */
+const SEANCE_TAILLE = 15;
+const SEANCE_MAX_OUV = 5;
+const SEANCE_SEC_EXO = 40;
+
+const typeIdExo = (id) => {
+  const ex = (S.d.exos || {})[id];
+  if (ex && ex.type) return ex.type;
+  return String(id).startsWith('o:') ? 'ouverture' : 'gaffe';
+};
+
+function construireSeance(jour) {
+  const ids = [];
+  const positions = new Set();
+  const ajouter = (ex, max) => {
+    if (ids.length >= max) return;
+    const pos = ex.fen ? nfen(ex.fen) : ex.id;
+    if (positions.has(pos)) return;
+    positions.add(pos);
+    ids.push(ex.id);
+  };
+  for (const ex of exosDe('ouverture')) ajouter(ex, SEANCE_MAX_OUV);
+  for (const ex of exosDe('gaffe')) ajouter(ex, SEANCE_TAILLE);
+  return { jour: jour || aujourdhui(), ids, faits: {} };
+}
+
+function restantsSeance(s) {
+  if (!s || !Array.isArray(s.ids)) return [];
+  const faits = s.faits || {};
+  const exos = S.d.exos || {};
+  return s.ids.filter(id => !faits[id] && exos[id] && exos[id].solution);
+}
+
+function seanceDuJour() {
+  const auj = aujourdhui();
+  const s = S.d.seance;
+  if (s && s.jour === auj && Array.isArray(s.ids)) {
+    s.faits = s.faits || {};
+    /* Fixée pour la journée dès qu'elle contient au moins un exercice actif ou
+       déjà fait ; si elle était vide (avant un import aujourd'hui), on la tire. */
+    if (s.ids.length && (Object.keys(s.faits).length || restantsSeance(s).length)) return s;
+  }
+  const nouvelle = construireSeance(auj);
+  if (nouvelle.ids.length) {
+    S.d.seance = nouvelle;
+    sauver();
+  } else if (s && s.jour !== auj) {
+    delete S.d.seance;
+    sauver();
+  }
+  return nouvelle;
+}
+
+function acterSeance(ex, etat) {
+  if (!D || !D.seance || !ex) return;
+  const s = S.d.seance;
+  if (!s || s.jour !== aujourdhui()) return;
+  s.faits = s.faits || {};
+  /* Un échec ou un indice fige le verdict à 'rate' : trouver le coup ensuite ne
+     le transforme pas en réussite du premier coup. */
+  if (s.faits[ex.id] === 'rate') return;
+  s.faits[ex.id] = etat;
+  sauver();
+  majBadges();
+}
+
+function demarrerSeance() {
+  collecterExos();
+  const s = seanceDuJour();
+  const liste = restantsSeance(s).map(id => S.d.exos[id]).filter(Boolean);
+  if (!liste.length) { vueEntrainement(); return; }
+  demarrerExos(null, null, { liste, titre: tx('Ma séance du jour'), seance: true });
+}
 
 /* ---------- le quiz ---------- */
-function demarrerExos(type, unSeul) {
+function demarrerExos(type, unSeul, opts) {
   arreterDrill();
-  collecterExos();
-  const liste = unSeul ? [unSeul] : exosDe(type);
+  const o = opts || {};
+  if (!o.liste) collecterExos();
+  const liste = o.liste ? o.liste : (unSeul ? [unSeul] : exosDe(type));
+  const titre = o.titre || (type === 'gaffe' ? tx('Gaffes en jeu') : tx('Erreurs d’ouverture'));
   if (!liste.length) {
-    const p0 = boiteDrill(type === 'gaffe' ? tx('Gaffes en jeu') : tx('Erreurs d’ouverture'), '');
+    const p0 = boiteDrill(titre, '');
     msg(tx('Rien à revoir ici : tout est acquis, ou aucune partie analysée ne fournit d’exercice.'), 'info');
     p0.position(new Chess().fen(), 'w'); p0.onCoup = null;
     S.drill = 'exo-vide';
     return;
   }
   A = null; window.A = null; S.drill = 'exo';
-  const p = boiteDrill(type === 'gaffe' ? tx('Gaffes en jeu') : tx('Erreurs d’ouverture'), '');
+  const p = boiteDrill(titre, '');
   D = Object.assign(D || {}, {
-    mode: 'exo', typeExo: type, liste: liste.slice(), i: 0, fautes: 0,
+    mode: 'exo', typeExo: type, titreExo: o.titre || null, seance: !!o.seance,
+    liste: liste.slice(), i: 0, fautes: 0,
     plateau: p, ch: null, carte: null, comptes: new Set(), acquises: 0,
     rates: new Set(),                     // fautes ou indices pendant ce passage
     session: ((D && D.session) || 0) + 1, // les minuteries d'un ancien passage s'éteignent
@@ -1992,7 +2164,7 @@ function positionExo() {
   D.plateau.marques = {};
   D.plateau.position(ex.fen, ex.couleur);
   D.plateau.onCoup = coupJoueur;
-  $('#drill-titre').textContent = ex.type === 'gaffe' ? tx('Gaffes en jeu') : tx('Erreurs d’ouverture');
+  $('#drill-titre').textContent = D.titreExo || (ex.type === 'gaffe' ? tx('Gaffes en jeu') : tx('Erreurs d’ouverture'));
   majSousExo();
   $('#drill-fil').innerHTML = ''; $('#drill-msg').innerHTML = '';
   D.rejeu = construireRejeu(ex);
@@ -2354,6 +2526,8 @@ async function jugerCoupMat(ex, uci, san, t0) {
   const tient = r && r.cp !== undefined && r.cp !== null && r.cp <= -9000;
   if (!tient) {
     D.fautes++; ex.serie = 0; ex.echecs++;
+    if (D.rates) D.rates.add(ex.id);
+    acterSeance(ex, 'rate');
     plateau.svg.classList.add('secousse');
     if (typeof Son !== 'undefined') Son.jouer('faux');
     setTimeout(() => plateau.svg.classList.remove('secousse'), 340);
@@ -2414,6 +2588,7 @@ function coupDuRepertoire(fen, uci, camp) {
 function echecExo(ex, san, uci, perte) {
   D.fautes++; ex.serie = 0; ex.echecs++;
   if (D.rates) D.rates.add(ex.id);
+  acterSeance(ex, 'rate');
   D.plateau.svg.classList.add('secousse');
   if (typeof Son !== 'undefined') Son.jouer('faux');
   setTimeout(() => D.plateau.svg.classList.remove('secousse'), 340);
@@ -2433,6 +2608,7 @@ function echecExo(ex, san, uci, perte) {
 function succesExo(ex, san, t0, uci, force) {
   const acquise = reussirExo(ex);
   if (acquise) D.acquises = (D.acquises || 0) + 1;
+  acterSeance(ex, D.rates && D.rates.has(ex.id) ? 'rate' : 'ok');
   const exact = force || uci === ex.solution;
   D.plateau.marques = {};
   D.plateau.animerVers(t0.fen(), t0.history({ verbose: true }).pop());
@@ -2499,17 +2675,115 @@ function reussirExo(ex) {
 }
 
 function finExos() {
+  const etaitSeance = !!(D && D.seance);
   const n = D.comptes.size, a = D.acquises || 0;
-  msg(tx('Passage terminé — {0} position(s) retrouvée(s) sur {1}', [n, D.liste.length])
-    + (a ? tx(', dont {0} retirée(s) définitivement.', [a]) : '.'), n ? 'ok' : 'info');
   D.plateau.onCoup = null;
   if (typeof Son !== 'undefined') Son.jouer(n ? 'fini' : 'bon');
   /* Le passage est fini : plus d'exercice courant, sinon « Indice » dévoilait
      encore la solution de la dernière position — et remettait sa série à
      zéro — alors que l'échiquier n'accepte plus rien. */
   D.exo = null; D.rejeu = null; D.mat = null;
-  $('#drill-idee').innerHTML = '';
   sauver(); majBadges();
+  if (etaitSeance) {
+    arreterDrill();
+    vueEntrainement();
+    window.scrollTo(0, 0);
+    return;
+  }
+  msg(tx('Passage terminé — {0} position(s) retrouvée(s) sur {1}', [n, D.liste.length])
+    + (a ? tx(', dont {0} retirée(s) définitivement.', [a]) : '.'), n ? 'ok' : 'info');
+  $('#drill-idee').innerHTML = '';
+}
+
+function lancerSuiteRep() {
+  const r = listeReps().find(x => statsRepLimite(x).dues > 0);
+  if (r) demarrerArbre({ rep: r.id, portee: 'dues' });
+}
+
+/* La suite de la séance : tous les quiz des leçons revenus à échéance, quelle
+   que soit la leçon (même définition que la pastille et que le chantier 4). */
+function lancerSuiteQuiz() {
+  if (typeof tousLesQuiz !== 'function' || typeof demarrerQuizOuv !== 'function') return;
+  const dus = tousLesQuiz().filter((q) => { const e = suiviQuiz(q.cle); return e && Rep.estDue(e.srs, Date.now()); });
+  if (dus.length) demarrerQuizOuv(dus, tx('{0} à revoir', [dus.length]));
+}
+
+function majBlocSeance() {
+  const box = $('#bloc-seance');
+  if (!box) return;
+  box.innerHTML = '';
+  const s = seanceDuJour();
+  const faits = s.faits || {};
+  const exos = S.d.exos || {};
+  const restants = restantsSeance(s);
+  const faitsIds = s.ids.filter(id => faits[id]);
+  const actives = s.ids.filter(id => faits[id] || (exos[id] && exos[id].solution));
+  const total = actives.length;
+  const nbFaits = faitsIds.length;
+  const nbReste = restants.length;
+  const finie = total > 0 && nbReste === 0;
+  box.classList.toggle('seance-finie', finie);
+
+  const nbOuv = actives.filter(id => typeIdExo(id) === 'ouverture').length;
+  const nbGaf = actives.filter(id => typeIdExo(id) === 'gaffe').length;
+  const compo = nbOuv && nbGaf
+    ? tx('{0} erreur(s) d’ouverture, {1} gaffe(s)', [nbOuv, nbGaf])
+    : nbOuv
+      ? tx('{0} erreur(s) d’ouverture', [nbOuv])
+      : nbGaf ? tx('{0} gaffe(s) en jeu', [nbGaf]) : '';
+
+  const tag = finie
+    ? el('span', { class: 'tag grn' }, tx('Séance finie'))
+    : !total
+      ? el('span', { class: 'tag grn' }, tx('rien à revoir'))
+      : nbFaits
+        ? el('span', { class: 'tag amb' }, `${nbFaits}/${total}`)
+        : el('span', { class: 'tag red' }, String(total));
+  box.append(el('div', { class: 'bloc-h' },
+    el('h3', {}, tx('Ma séance du jour')),
+    tag));
+
+  const { aRevoir, quizDus } = comptesChantiers();
+  const boutonsSuite = () => {
+    const btns = [];
+    if (aRevoir) btns.push(el('button', { class: 'b g', onclick: lancerSuiteRep },
+      tx('Ton répertoire ({0} à revoir)', [aRevoir])));
+    if (quizDus) btns.push(el('button', { class: 'b g', onclick: lancerSuiteQuiz },
+      tx('Les quiz ({0} à revoir)', [quizDus])));
+    return btns;
+  };
+
+  if (!total) {
+    box.append(el('p', { class: 'sous' },
+      tx('Aucun exercice à revoir aujourd’hui : tout est acquis, ou importe et analyse tes parties pour la remplir.')));
+    const suite = boutonsSuite();
+    if (suite.length) box.append(el('div', { class: 'ligne-ctrl seance-ctrl' }, ...suite));
+    return;
+  }
+
+  if (finie) {
+    const nbOk = faitsIds.filter(id => faits[id] === 'ok').length;
+    const nbRate = faitsIds.filter(id => faits[id] === 'rate').length;
+    box.append(
+      el('p', { class: 'seance-bilan' },
+        tx('Séance finie : {0} réussi(s) du premier coup, {1} raté(s).', [nbOk, nbRate])),
+      compo ? el('p', { class: 'sous seance-compo' }, compo) : null);
+    const suite = boutonsSuite();
+    if (suite.length) box.append(el('div', { class: 'ligne-ctrl seance-ctrl' }, ...suite));
+    return;
+  }
+
+  const min = Math.max(1, Math.round(total * SEANCE_SEC_EXO / 60));
+  box.append(
+    el('p', { class: 'seance-meta' }, tx('{0} exercice(s) · environ {1} min', [total, min])),
+    compo ? el('p', { class: 'sous seance-compo' }, compo) : null);
+  if (nbFaits) {
+    box.append(el('div', { class: 'barre seance-barre' },
+      el('i', { style: `width:${Math.round(100 * nbFaits / total)}%` })));
+  }
+  box.append(el('div', { class: 'ligne-ctrl seance-ctrl' },
+    el('button', { class: 'b seance-btn', id: 'btn-seance', onclick: demarrerSeance },
+      nbFaits ? tx('Continuer ({0} restant(s))', [nbReste]) : tx('Commencer'))));
 }
 
 /* ---------- entraînement ---------- */
@@ -2521,6 +2795,7 @@ function vueEntrainement(note) {
   majBlocsExos();
   majBlocRepertoires();
   if (typeof majBlocQuizOuv === 'function') majBlocQuizOuv();
+  majBlocSeance();
   if ($('#fin-seance')) $('#fin-seance').hidden = true;
   if (typeof rendreFinales === 'function') rendreFinales();
 }
@@ -2559,7 +2834,7 @@ function choixProfondeur(r, max) {
   if (!max || max < 2) return null;
   const prof = Math.min(profRevision(r.id), max);
   const sel = el('select', { class: 'rep-prof', 'aria-label': tx('Profondeur de révision — {0}', [r.nom]),
-    onchange: e => { regleProfRevision(r.id, +e.target.value >= max ? 0 : +e.target.value); majBlocRepertoires(); } },
+    onchange: e => { regleProfRevision(r.id, +e.target.value >= max ? 0 : +e.target.value); majBlocRepertoires(); majBlocSeance(); } },
     el('option', { value: '0' }, tx('tout le répertoire')),
     ...Array.from({ length: max - 1 }, (_, i) => el('option', { value: String(i + 1) }, tx('jusqu’à ton {0} coup', [ordinal(i + 1)]))));
   sel.value = String(prof >= max ? 0 : prof);
@@ -3183,7 +3458,7 @@ async function init() {
     if (S.drill === 'arbre') return demarrerArbre(S.dernierArbre);
     /* On repart de la base, pas de la liste du passage précédent : les
        positions acquises entre-temps n'ont plus à revenir. */
-    if (S.drill === 'exo') return demarrerExos(D.typeExo);
+    if (S.drill === 'exo') return D.seance ? demarrerSeance() : demarrerExos(D.typeExo);
     if (S.drill === 'quiz-ouv') { if (QO) clearTimeout(QO.minuteur); return QO && QO.ctl && QO.ctl.recommencer(); }
   });
   $('#btn-quitter').addEventListener('click', () => {
@@ -4100,6 +4375,7 @@ function indiceExo() {
   const ex = D.exo;
   ex.serie = 0;                                   // un indice remet la série à zéro
   if (D.rates) D.rates.add(ex.id);
+  acterSeance(ex, 'rate');
   /* Au milieu d'une séquence de mat, le coup attendu n'est plus celui de
      l'exercice : on redemande au moteur depuis la position courante. */
   if (typeof Son !== 'undefined') Son.jouer('indice');

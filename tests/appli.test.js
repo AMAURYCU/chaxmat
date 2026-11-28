@@ -545,5 +545,174 @@ test('application', { timeout: 600000 }, async (t) => {
     assert.deepStrictEqual(suivi.csp, []);
   });
 
+  await t.test('séance du jour', async () => {
+    const u = await page.evaluate(() => {
+      const decal = (j) => { const d = new Date(); d.setDate(d.getDate() - j); return iso(d); };
+      const ctx = { jour: aujourdhui(), compte: { laisse_en_prise: 5 }, total: 10 };
+      return {
+        recente: utiliteGaffe({ date: decal(3), perte: 300, categorie: 'laisse_en_prise' }, ctx),
+        ancienne: utiliteGaffe({ date: decal(90), perte: 300, categorie: 'laisse_en_prise' }, ctx),
+        piece: utiliteGaffe({ date: decal(5), perte: 300, categorie: 'laisse_en_prise' }, ctx),
+        demiPion: utiliteGaffe({ date: decal(5), perte: 50, categorie: 'laisse_en_prise' }, ctx),
+      };
+    });
+    assert.ok(u.recente > u.ancienne, JSON.stringify(u));
+    assert.ok(u.piece > u.demiPion, JSON.stringify(u));
+
+    const avant = await page.evaluate(() => {
+      const auj = aujourdhui();
+      const rep = listeReps().find((r) => r.camp === 'w');
+      let g = grapheRep(rep.id);
+      let mesPos = [...g.mesPositions('w')].filter((k) => k !== Rep.CLE_INITIALE);
+      if (mesPos.length < 6) {
+        const lu = Rep.lirePgn('1. d4 d5 2. Bf4 Nf6 3. e3 e6 4. Nf3 c5 5. c3 Nc6 6. Nbd2 Bd6 7. Bg3 O-O 8. Bd3 *');
+        majGrapheRep(rep.id, Rep.fusionner(g, lu.aretes).graphe);
+        g = grapheRep(rep.id);
+        mesPos = [...g.mesPositions('w')].filter((k) => k !== Rep.CLE_INITIALE);
+      }
+      const repsW = listeReps().filter((r) => r.camp === 'w').map((r) => grapheRep(r.id));
+      let nbOuv = 0;
+      for (const k of mesPos) {
+        if (nbOuv >= 6) break;
+        const ch = g.cheminVers(k);
+        if (!ch || !ch.length) continue;
+        const j = new Chess();
+        for (const a of ch) j.move(a.s);
+        const connus = new Set(repsW.flatMap((gr) => gr.coupsDe(k).map((a) => a.u)));
+        const attendu = g.coupsDe(k)[0];
+        const mauvais = j.moves({ verbose: true }).find((m) => !connus.has(m.from + m.to + (m.promotion || '')) && !m.san.includes('#'));
+        if (!attendu || !mauvais) continue;
+        const sans = ch.map((a) => a.s), bests = ch.map((a) => a.u), evals = new Array(ch.length + 1).fill(0);
+        j.move(mauvais); sans.push(mauvais.san); bests.push(attendu.u); evals.push(-250);
+        for (let k2 = 0; k2 < 4 && !j.isGameOver(); k2++) {
+          const m2 = j.moves({ verbose: true })[0];
+          if (!m2) break;
+          j.move(m2); sans.push(m2.san); bests.push(m2.from + m2.to + (m2.promotion || '')); evals.push(-250);
+        }
+        const url = 'https://www.chess.com/game/live/seance-ouv-' + nbOuv;
+        S.d.parties[url] = {
+          url, date: auj, fin: Math.floor(Date.now() / 1000) - 600 + nbOuv,
+          couleur: 'w', score: 0, resultat: '0-1', adversaire: 'adv-ouv-' + nbOuv,
+          elo: 450, eloAdv: 450, termination: 'test', base: 600,
+          sans: sans.join(' '), clks: sans.map(() => 500),
+          stat: { roque: null, menaces: 0, menacesOk: 0, gratuites: 0, gratuitesPrises: 0, tempsUtilise: 60, nbCoups: Math.ceil(sans.length / 2) },
+          moteur: { cpl: 80, gaffes: [], nbCoups: Math.ceil(sans.length / 2), evals, bests },
+        };
+        nbOuv++;
+      }
+
+      const ligneG = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'd3', 'Nf6', 'Nc3', 'd6', 'a3', 'a6',
+        'h3', 'h6', 'O-O', 'O-O', 'Be3', 'Ba7', 'Qd2', 'Be6', 'Rfe1', 'Re8', 'Rad1', 'Qd7',
+        'Kh1', 'Kh8', 'b4', 'b5', 'Bb3', 'Bb6', 'Kg1', 'Kg8', 'Kf1', 'Kf8', 'Ke2', 'Ke7'];
+      const jg = new Chess(), sansG = [], gaffes1 = [], gaffes2 = [];
+      for (let i = 0; i < ligneG.length; i++) {
+        const fen = jg.fen(), trait = jg.turn();
+        const mvs = jg.moves({ verbose: true }).filter((m) => !m.san.includes('#'));
+        const mv = jg.move(ligneG[i]);
+        if (!mv) break;
+        sansG.push(mv.san);
+        if (trait === 'w' && i >= 2 && mvs.length >= 2) {
+          const alt = mvs.find((m) => m.san !== mv.san);
+          const pun = jg.moves({ verbose: true })[0];
+          const perte = gaffes1.length < 2 ? 850 : 400 + i * 10;
+          const base = {
+            numero: Math.floor(i / 2) + 1, san: mv.san, fen, perte,
+            evalAvant: 100, evalApres: 100 - perte,
+            meilleurUci: alt.from + alt.to + (alt.promotion || ''),
+            punitionUci: pun ? pun.from + pun.to + (pun.promotion || '') : null,
+            couleur: 'w', date: auj,
+          };
+          if (gaffes1.length < 15) gaffes1.push(Object.assign({ url: 'https://www.chess.com/game/live/seance-gaf-1' }, base));
+          if (gaffes2.length < 2) gaffes2.push(Object.assign({ url: 'https://www.chess.com/game/live/seance-gaf-2' }, base));
+        }
+      }
+      for (const [idx, gs] of [[1, gaffes1], [2, gaffes2]]) {
+        const url = 'https://www.chess.com/game/live/seance-gaf-' + idx;
+        S.d.parties[url] = {
+          url, date: auj, fin: Math.floor(Date.now() / 1000) - 300 + idx,
+          couleur: 'w', score: 0, resultat: '0-1', adversaire: 'adv-gaf-' + idx,
+          elo: 450, eloAdv: 450, termination: 'test', base: 600,
+          sans: sansG.join(' '), clks: sansG.map(() => 500),
+          stat: { roque: 8, menaces: 0, menacesOk: 0, gratuites: 0, gratuitesPrises: 0, tempsUtilise: 120, nbCoups: 18 },
+          moteur: { cpl: 90, gaffes: gs, nbCoups: 18 },
+        };
+      }
+      if (typeof _ecartsCache !== 'undefined') _ecartsCache = null;
+      delete S.d.seance;
+      collecterExos();
+      const s = seanceDuJour();
+      sauver();
+      return {
+        jour: s.jour,
+        ids: s.ids.slice(),
+        types: s.ids.map((id) => S.d.exos[id].type),
+        positions: s.ids.map((id) => nfen(S.d.exos[id].fen)),
+      };
+    });
+
+    assert.ok(avant.ids.length > 0 && avant.ids.length <= 15, JSON.stringify(avant.ids));
+    assert.strictEqual(avant.ids.length, 15);
+    assert.strictEqual(new Set(avant.ids).size, avant.ids.length, 'aucun id en double');
+    assert.strictEqual(new Set(avant.positions).size, avant.positions.length, 'aucune position en double');
+    const nbOuv = avant.types.filter((x) => x === 'ouverture').length;
+    assert.ok(nbOuv >= 1 && nbOuv <= 5, 'au plus 5 erreurs d’ouverture : ' + nbOuv);
+    assert.ok(avant.types.slice(0, nbOuv).every((x) => x === 'ouverture'), 'ouvertures d’abord');
+    assert.ok(avant.types.slice(nbOuv).every((x) => x === 'gaffe'), 'gaffes ensuite');
+
+    await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 10000 });
+    await page.reload();
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.d.seance && Array.isArray(S.d.seance.ids) && S.d.seance.ids.length === 15, null, { timeout: 15000 });
+    await page.waitForTimeout(200);
+    const apres = await page.evaluate(() => ({ jour: S.d.seance.jour, ids: S.d.seance.ids.slice() }));
+    assert.deepStrictEqual(apres, { jour: avant.jour, ids: avant.ids }, 'même séance après rechargement le même jour');
+
+    const lendemain = await page.evaluate(() => {
+      const d = new Date(); d.setDate(d.getDate() - 1);
+      const veille = iso(d);
+      const ancienPremier = S.d.seance.ids[0];
+      S.d.seance.jour = veille;
+      S.d.seance.faits = { [ancienPremier]: 'ok' };
+      S.d.exos[ancienPremier].serie = 4;
+      const s2 = seanceDuJour();
+      return {
+        jour: s2.jour,
+        auj: aujourdhui(),
+        nb: s2.ids.length,
+        faits: Object.keys(s2.faits).length,
+        change: s2.ids[0] !== ancienPremier,
+      };
+    });
+    assert.strictEqual(lendemain.jour, lendemain.auj);
+    assert.strictEqual(lendemain.nb, 15);
+    assert.strictEqual(lendemain.faits, 0);
+    assert.strictEqual(lendemain.change, true, 'nouvelle séance tirée le lendemain');
+
+    await page.click('nav button[data-onglet="entrainement"]');
+    await page.waitForFunction(() => !document.getElementById('ent-accueil').hidden && !!document.getElementById('btn-seance'));
+    const badgeAvant = await page.evaluate(() => Number(document.getElementById('badge-ent').textContent));
+    assert.strictEqual(badgeAvant, 15);
+
+    await page.click('#btn-seance');
+    await page.waitForFunction(() => S.drill === 'exo' && D && D.seance && D.exo && !document.getElementById('ent-drill').hidden);
+    assert.strictEqual(await page.textContent('#drill-titre'), 'Ma séance du jour');
+    const resolu = await page.evaluate(() => {
+      const ex = D.exo;
+      const u = ex.solution;
+      if (D.rejeu && D.rejeu.actif) finRejeu();
+      coupJoueur(u.slice(0, 2), u.slice(2, 4), u[4] ? { promotion: u[4] } : {});
+      return {
+        fait: S.d.seance && S.d.seance.faits && S.d.seance.faits[ex.id],
+        badge: Number(document.getElementById('badge-ent').textContent),
+      };
+    });
+    assert.strictEqual(resolu.fait, 'ok');
+    assert.strictEqual(resolu.badge, badgeAvant - 1);
+
+    await page.evaluate(() => { arreterDrill(); vueEntrainement(); });
+    await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 10000 });
+    assert.deepStrictEqual(suivi.erreurs, []);
+    assert.deepStrictEqual(suivi.csp, []);
+  });
+
   assert.deepStrictEqual(suivi.erreurs, [], 'aucune erreur JavaScript');
 });
