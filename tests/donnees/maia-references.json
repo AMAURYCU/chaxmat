@@ -1,0 +1,630 @@
+{
+ "source": "maia3-js 0.2.0 + onnxruntime-node, modèle maia3_5m.onnx (sha256 f7bd01b3…), topK 0, 7 positions d’historique au plus",
+ "positions": [
+  {
+   "nom": "depart 1500",
+   "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+   "coups": null,
+   "selfElo": 1500,
+   "oppoElo": 1500,
+   "top": [
+    [
+     "e2e4",
+     0.642814
+    ],
+    [
+     "d2d4",
+     0.241653
+    ],
+    [
+     "c2c4",
+     0.02501
+    ],
+    [
+     "g1f3",
+     0.022932
+    ],
+    [
+     "e2e3",
+     0.01667
+    ]
+   ],
+   "wdl": {
+    "win": 0.504094,
+    "draw": 0.02639,
+    "loss": 0.469515
+   }
+  },
+  {
+   "nom": "depart 600",
+   "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+   "coups": null,
+   "selfElo": 600,
+   "oppoElo": 600,
+   "top": [
+    [
+     "e2e4",
+     0.628546
+    ],
+    [
+     "d2d4",
+     0.214969
+    ],
+    [
+     "e2e3",
+     0.030913
+    ],
+    [
+     "g1f3",
+     0.024528
+    ],
+    [
+     "c2c4",
+     0.014695
+    ]
+   ],
+   "wdl": {
+    "win": 0.485523,
+    "draw": 0.048328,
+    "loss": 0.466149
+   }
+  },
+  {
+   "nom": "depart 2600",
+   "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+   "coups": null,
+   "selfElo": 2600,
+   "oppoElo": 2600,
+   "top": [
+    [
+     "e2e4",
+     0.451034
+    ],
+    [
+     "d2d4",
+     0.355749
+    ],
+    [
+     "g1f3",
+     0.091084
+    ],
+    [
+     "c2c4",
+     0.055948
+    ],
+    [
+     "b2b3",
+     0.013973
+    ]
+   ],
+   "wdl": {
+    "win": 0.471962,
+    "draw": 0.088487,
+    "loss": 0.439552
+   }
+  },
+  {
+   "nom": "après 1.e4",
+   "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+   "coups": [
+    "e2e4"
+   ],
+   "selfElo": 1100,
+   "oppoElo": 1300,
+   "top": [
+    [
+     "e7e5",
+     0.61087
+    ],
+    [
+     "d7d5",
+     0.106155
+    ],
+    [
+     "c7c5",
+     0.069841
+    ],
+    [
+     "e7e6",
+     0.060141
+    ],
+    [
+     "c7c6",
+     0.04704
+    ]
+   ],
+   "wdl": {
+    "win": 0.302801,
+    "draw": 0.023081,
+    "loss": 0.674118
+   }
+  },
+  {
+   "nom": "espagnole 5.O-O",
+   "fen": "r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 3 5",
+   "coups": [
+    "e2e4",
+    "e7e5",
+    "g1f3",
+    "b8c6",
+    "f1b5",
+    "a7a6",
+    "b5a4",
+    "g8f6",
+    "e1g1"
+   ],
+   "selfElo": 1800,
+   "oppoElo": 1800,
+   "top": [
+    [
+     "b7b5",
+     0.416217
+    ],
+    [
+     "f8e7",
+     0.291619
+    ],
+    [
+     "f8c5",
+     0.11732
+    ],
+    [
+     "f6e4",
+     0.079499
+    ],
+    [
+     "d7d6",
+     0.079096
+    ]
+   ],
+   "wdl": {
+    "win": 0.454186,
+    "draw": 0.03116,
+    "loss": 0.514654
+   }
+  },
+  {
+   "nom": "italienne",
+   "fen": "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+   "coups": [
+    "e2e4",
+    "e7e5",
+    "g1f3",
+    "b8c6",
+    "f1c4",
+    "f8c5"
+   ],
+   "selfElo": 900,
+   "oppoElo": 900,
+   "top": [
+    [
+     "d2d3",
+     0.269081
+    ],
+    [
+     "e1g1",
+     0.18781
+    ],
+    [
+     "f3g5",
+     0.144792
+    ],
+    [
+     "c2c3",
+     0.141251
+    ],
+    [
+     "b1c3",
+     0.128647
+    ]
+   ],
+   "wdl": {
+    "win": 0.526969,
+    "draw": 0.022293,
+    "loss": 0.450739
+   }
+  },
+  {
+   "nom": "prise en passant blanche",
+   "fen": "rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+   "coups": [
+    "e2e4",
+    "a7a6",
+    "e4e5",
+    "d7d5"
+   ],
+   "selfElo": 1200,
+   "oppoElo": 1000,
+   "top": [
+    [
+     "d2d4",
+     0.544519
+    ],
+    [
+     "e5d6",
+     0.298654
+    ],
+    [
+     "g1f3",
+     0.066895
+    ],
+    [
+     "f2f4",
+     0.038228
+    ],
+    [
+     "b1c3",
+     0.01077
+    ]
+   ],
+   "wdl": {
+    "win": 0.649503,
+    "draw": 0.03349,
+    "loss": 0.317007
+   }
+  },
+  {
+   "nom": "prise en passant noire",
+   "fen": "rnbqkbnr/pppp1ppp/8/8/P2Pp3/8/1PP1PPPP/RNBQKBNR b KQkq d3 0 3",
+   "coups": [
+    "a2a3",
+    "e7e5",
+    "a3a4",
+    "e5e4",
+    "d2d4"
+   ],
+   "selfElo": 1400,
+   "oppoElo": 1400,
+   "top": [
+    [
+     "d7d5",
+     0.527727
+    ],
+    [
+     "e4d3",
+     0.334657
+    ],
+    [
+     "f7f5",
+     0.046645
+    ],
+    [
+     "g8f6",
+     0.044449
+    ],
+    [
+     "f8b4",
+     0.009442
+    ]
+   ],
+   "wdl": {
+    "win": 0.506128,
+    "draw": 0.0256,
+    "loss": 0.468272
+   }
+  },
+  {
+   "nom": "promotion blanche",
+   "fen": "8/1P6/8/8/8/2k5/8/K7 w - - 0 1",
+   "coups": null,
+   "selfElo": 1000,
+   "oppoElo": 1000,
+   "top": [
+    [
+     "b7b8q",
+     0.967742
+    ],
+    [
+     "b7b8r",
+     0.015094
+    ],
+    [
+     "a1a2",
+     0.007799
+    ],
+    [
+     "a1b1",
+     0.004876
+    ],
+    [
+     "b7b8b",
+     0.002583
+    ]
+   ],
+   "wdl": {
+    "win": 0.85334,
+    "draw": 0.146099,
+    "loss": 0.000562
+   }
+  },
+  {
+   "nom": "promotion noire",
+   "fen": "7K/8/8/8/8/8/1p6/k7 b - - 0 1",
+   "coups": null,
+   "selfElo": 2000,
+   "oppoElo": 2000,
+   "top": [
+    [
+     "b2b1q",
+     0.920486
+    ],
+    [
+     "a1a2",
+     0.027996
+    ],
+    [
+     "b2b1b",
+     0.017525
+    ],
+    [
+     "a1b1",
+     0.013637
+    ],
+    [
+     "b2b1r",
+     0.010575
+    ]
+   ],
+   "wdl": {
+    "win": 0.505635,
+    "draw": 0.490632,
+    "loss": 0.003733
+   }
+  },
+  {
+   "nom": "gambit dame",
+   "fen": "rnbq1rk1/ppp1bppp/4pn2/3p2B1/2PP4/2N1PN2/PP3PPP/R2QKB1R b KQ - 2 6",
+   "coups": [
+    "d2d4",
+    "d7d5",
+    "c2c4",
+    "e7e6",
+    "b1c3",
+    "g8f6",
+    "c1g5",
+    "f8e7",
+    "e2e3",
+    "e8g8",
+    "g1f3"
+   ],
+   "selfElo": 2200,
+   "oppoElo": 2100,
+   "top": [
+    [
+     "h7h6",
+     0.225468
+    ],
+    [
+     "b7b6",
+     0.224912
+    ],
+    [
+     "b8d7",
+     0.181856
+    ],
+    [
+     "c7c6",
+     0.143883
+    ],
+    [
+     "a7a6",
+     0.099708
+    ]
+   ],
+   "wdl": {
+    "win": 0.549249,
+    "draw": 0.055837,
+    "loss": 0.394914
+   }
+  },
+  {
+   "nom": "najdorf",
+   "fen": "rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 6",
+   "coups": [
+    "e2e4",
+    "c7c5",
+    "g1f3",
+    "d7d6",
+    "d2d4",
+    "c5d4",
+    "f3d4",
+    "g8f6",
+    "b1c3",
+    "a7a6"
+   ],
+   "selfElo": 1600,
+   "oppoElo": 1700,
+   "top": [
+    [
+     "c1g5",
+     0.235741
+    ],
+    [
+     "c1e3",
+     0.16901
+    ],
+    [
+     "f1c4",
+     0.160117
+    ],
+    [
+     "f1d3",
+     0.144062
+    ],
+    [
+     "f1e2",
+     0.098773
+    ]
+   ],
+   "wdl": {
+    "win": 0.397958,
+    "draw": 0.030265,
+    "loss": 0.571777
+   }
+  },
+  {
+   "nom": "finale de tours",
+   "fen": "8/5k2/8/3R4/8/8/5PK1/3r4 w - - 0 40",
+   "coups": null,
+   "selfElo": 800,
+   "oppoElo": 800,
+   "top": [
+    [
+     "d5d1",
+     0.860719
+    ],
+    [
+     "d5f5",
+     0.043688
+    ],
+    [
+     "f2f4",
+     0.025249
+    ],
+    [
+     "f2f3",
+     0.021345
+    ],
+    [
+     "d5d7",
+     0.014157
+    ]
+   ],
+   "wdl": {
+    "win": 0.667808,
+    "draw": 0.325871,
+    "loss": 0.006321
+   }
+  },
+  {
+   "nom": "échec 2.Dh5+",
+   "fen": "rnbqkbnr/ppppp1pp/8/5p1Q/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2",
+   "coups": [
+    "e2e4",
+    "f7f5",
+    "d1h5"
+   ],
+   "selfElo": 700,
+   "oppoElo": 900,
+   "top": [
+    [
+     "g7g6",
+     1
+    ]
+   ],
+   "wdl": {
+    "win": 0.165299,
+    "draw": 0.028055,
+    "loss": 0.806647
+   }
+  },
+  {
+   "nom": "coup du berger",
+   "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+   "coups": [
+    "e2e4",
+    "e7e5",
+    "f1c4",
+    "b8c6",
+    "d1h5"
+   ],
+   "selfElo": 600,
+   "oppoElo": 600,
+   "top": [
+    [
+     "g7g6",
+     0.467546
+    ],
+    [
+     "g8f6",
+     0.274338
+    ],
+    [
+     "d8e7",
+     0.048602
+    ],
+    [
+     "g8h6",
+     0.043407
+    ],
+    [
+     "d7d6",
+     0.024968
+    ]
+   ],
+   "wdl": {
+    "win": 0.405516,
+    "draw": 0.030664,
+    "loss": 0.56382
+   }
+  },
+  {
+   "nom": "roques noirs",
+   "fen": "r3k2r/pppq1ppp/2npbn2/2b1p3/2B1P3/2NPBN2/PPPQ1PPP/R3K2R b KQkq - 4 8",
+   "coups": null,
+   "selfElo": 1300,
+   "oppoElo": 1300,
+   "top": [
+    [
+     "c5e3",
+     0.211604
+    ],
+    [
+     "e6c4",
+     0.171269
+    ],
+    [
+     "e8c8",
+     0.170124
+    ],
+    [
+     "c6d4",
+     0.084756
+    ],
+    [
+     "e8g8",
+     0.075264
+    ]
+   ],
+   "wdl": {
+    "win": 0.512792,
+    "draw": 0.030901,
+    "loss": 0.456307
+   }
+  },
+  {
+   "nom": "promotion près du roi",
+   "fen": "2k5/4P3/8/8/8/8/8/4K3 w - - 0 1",
+   "coups": null,
+   "selfElo": 2600,
+   "oppoElo": 600,
+   "top": [
+    [
+     "e7e8q",
+     0.81841
+    ],
+    [
+     "e7e8b",
+     0.092694
+    ],
+    [
+     "e7e8r",
+     0.024906
+    ],
+    [
+     "e1d2",
+     0.021899
+    ],
+    [
+     "e1f2",
+     0.015391
+    ]
+   ],
+   "wdl": {
+    "win": 0.957714,
+    "draw": 0.042179,
+    "loss": 0.000107
+   }
+  }
+ ]
+}
