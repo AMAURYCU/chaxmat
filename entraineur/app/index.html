@@ -419,6 +419,7 @@
       <h2>Jouer contre le bot</h2>
       <p class="sous">Écris ce que tu veux travailler : le bot joue cette ouverture à ton niveau, puis le bilan de la
         partie se concentre dessus. Ces parties restent à part : elles ne comptent pas dans tes indicateurs.</p>
+      <div id="jouer-reprise" class="carte jouer-reprise" hidden></div>
       <div class="carte jouer-carte">
         <label class="champ champ-large">Ce que tu veux travailler
           <input id="jouer-texte" maxlength="160" autocomplete="off" spellcheck="false"
@@ -469,8 +470,16 @@
           <div class="pendule" id="pendule-haut"></div>
           <svg class="plateau" id="plateau-jeu" viewBox="0 0 800 800"></svg>
           <div class="pendule" id="pendule-bas"></div>
-          <div class="ligne-ctrl" style="margin-top:14px">
+          <div class="ligne-ctrl jeu-nav" id="jeu-nav">
+            <button class="b g" id="jeu-debut" aria-label="Début" title="Début">⏮</button>
+            <button class="b g" id="jeu-prec" aria-label="Coup précédent" title="Coup précédent">◀</button>
+            <button class="b g" id="jeu-suiv" aria-label="Coup suivant" title="Coup suivant">▶</button>
+            <button class="b g" id="jeu-actuel" aria-label="Position actuelle" title="Position actuelle">⏭</button>
+            <span class="sous" id="jeu-nav-txt"></span>
+          </div>
+          <div class="ligne-ctrl" style="margin-top:10px">
             <button class="b g" id="jeu-indice">Coup de la ligne</button>
+            <button class="b g" id="jeu-reprendre" disabled>Reprendre mon coup</button>
             <button class="b g" id="jeu-tourner">Tourner</button>
             <button class="b g" id="jeu-abandon">Abandonner</button>
           </div>

@@ -275,8 +275,15 @@ moins avant la finale, pour que la partie y arrive. La finale commence quand il 
 moins de 27 points de pièces sur l'échiquier (dame 9, tour 5, fou et cavalier 3, pions
 et rois non comptés).
 
-Pendant la partie, « Coup de la ligne » montre le coup du livre tant que tu es dedans.
-« Abandonner » se confirme d'un second clic.
+**Pendant la partie.** La partie en cours est gardée dans le navigateur : si tu fermes
+l'application, une carte en haut de « Jouer » te propose de la reprendre (pendant
+14 jours) ou de l'oublier. « Reprendre mon coup » annule ton dernier coup (et la réponse
+du bot s'il a déjà joué), et le bilan note le nombre de coups repris. Les boutons
+⏮ ◀ ▶ ⏭ sous l'échiquier, les flèches du clavier et la liste des coups permettent de
+revoir les positions déjà jouées, pendant la partie comme juste après la fin. À côté de
+chaque nom, les pendules affichent les pièces prises, leur valeur en points et l'écart de
+matériel sur l'échiquier. « Coup de la ligne » montre le coup du livre tant que tu es
+dedans ; « Abandonner » se confirme d'un second clic.
 
 **Le bilan.** « Voir le bilan » ouvre le bilan habituel, avec en tête « Ce que tu
 voulais travailler » :

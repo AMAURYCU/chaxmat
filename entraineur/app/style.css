@@ -158,10 +158,14 @@ svg.chart .grid{stroke:var(--line);stroke-width:1}
 
 /* ---------- drill ---------- */
 .fil{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0;font-family:"JetBrains Mono",monospace;font-size:13px}
-.fil span{padding:2px 6px;border:1px solid var(--line);background:var(--sunk);border-radius:3px}
-.fil span.ok{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-2)}
-.fil span.ko{background:var(--danger-soft);border-color:var(--danger);color:var(--danger)}
-.fil span.att{background:var(--surface)}
+.fil span,.fil button{padding:2px 6px;border:1px solid var(--line);background:var(--sunk);border-radius:3px;
+  font:inherit;color:var(--ink);line-height:inherit}
+.fil button{cursor:pointer}
+.fil button:hover{border-color:var(--accent)}
+.fil span.ok,.fil button.ok{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-2)}
+.fil span.ko,.fil button.ko{background:var(--danger-soft);border-color:var(--danger);color:var(--danger)}
+.fil span.att,.fil button.att{background:var(--surface)}
+.fil button.vu{background:var(--accent);border-color:var(--accent);color:#fff}
 .msg{padding:11px 14px;border:1px solid var(--line);background:var(--surface);margin:12px 0;font-size:.94rem}
 .msg.ok{background:var(--accent-soft);border-color:var(--accent)}
 .msg.ko{background:var(--danger-soft);border-color:var(--danger)}
@@ -832,14 +836,46 @@ label.champ-elo output{color:var(--ink);font-weight:700;letter-spacing:0}
 label.champ-elo input[type=range]{padding:0;border:none;background:none;accent-color:var(--accent);width:100%}
 button.lien{background:none;border:none;color:var(--accent-2);text-decoration:underline;cursor:pointer;
   padding:0 0 0 6px;font-size:inherit;font-family:inherit}
-.pendule{max-width:560px;display:flex;justify-content:space-between;align-items:center;gap:10px;
+.pendule{max-width:560px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;overflow:hidden;
   padding:7px 12px;border:1px solid var(--line);background:var(--surface);margin:0 0 8px;min-height:40px}
 #pendule-bas{margin:8px 0 0}
-.pendule .pd-qui{display:flex;align-items:center;gap:8px;font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--ink-2)}
-.pendule .pd-temps{font-family:"JetBrains Mono",monospace;font-size:1.25rem;font-weight:700;
-  font-variant-numeric:tabular-nums;color:var(--ink)}
+.pendule .pd-qui{display:flex;align-items:center;gap:8px;flex:0 0 auto;white-space:nowrap;
+  font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--ink-2)}
+.pendule .pd-mat{display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;overflow:hidden}
+.pendule .pris-liste{display:flex;align-items:center;flex:0 1 auto;min-width:0;overflow:hidden}
+.pendule .pris-ic{width:17px;height:17px;display:block;flex:0 1 17px;min-width:9px}
+.pendule .pris-ic.meme{margin-left:-6px}
+.pendule .pd-pts{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:var(--muted);
+  white-space:nowrap;flex:0 0 auto;font-variant-numeric:tabular-nums}
+.pendule .pd-ecart{font-family:"JetBrains Mono",monospace;font-size:12px;font-weight:700;
+  color:var(--ink);white-space:nowrap;flex:0 0 auto;font-variant-numeric:tabular-nums}
+.pendule .pd-temps{margin-left:auto;flex:0 0 auto;white-space:nowrap;font-family:"JetBrains Mono",monospace;
+  font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink)}
 .pendule.actif{border-color:var(--accent);background:var(--accent-soft)}
 .pendule.actif.presse .pd-temps{color:var(--danger)}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .pendule .pris-ic.noire{filter:drop-shadow(0 0 1.2px var(--ink-2))}
+}
+.jouer-reprise{border-color:var(--accent);background:var(--accent-soft)}
+.jouer-reprise p{margin:0;font-size:14.5px;line-height:1.5}
+.jouer-reprise .ligne-ctrl{margin:10px 0 0}
+.jeu-nav{max-width:560px;align-items:center;gap:6px;margin:10px 0 0}
+.jeu-nav .b{padding:6px 12px;font-size:15px;line-height:1;min-width:40px}
+.jeu-nav .b.nouveau{background:var(--accent);border-color:var(--accent);color:#fff}
+.jeu-nav .b.nouveau:hover{background:var(--accent-2);border-color:var(--accent-2)}
+#jeu-nav-txt{margin:0 0 0 4px;font-family:"JetBrains Mono",monospace;font-size:12.5px}
+#jeu-nav-txt:empty{display:none}
+@media (max-width:620px){
+  .pendule{gap:6px;padding:6px 8px}
+  .pendule .pd-qui{gap:5px;font-size:12px}
+  .pendule .pd-mat{gap:3px}
+  .pendule .pris-ic{width:14px;height:14px;flex-basis:14px;min-width:8px}
+  .pendule .pris-ic.meme{margin-left:-5px}
+  .pendule .pd-pts{font-size:10.5px}
+  .pendule .pd-ecart{font-size:11px}
+  .pendule .pd-temps{font-size:1.05rem}
+  .jeu-nav .b{padding:7px 11px;min-width:38px}
+}
 .bil-theme p{font-size:14.5px;line-height:1.55}
 .bil-theme .mv{margin-left:4px}
 .bil-theme .bil-sous-theme{margin:14px 0 4px;font-size:15px}

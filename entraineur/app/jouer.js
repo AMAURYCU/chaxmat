@@ -22,15 +22,22 @@ const DELAI_ATTENTE_MAIA = 8000;
 const PENDULES = { '300+0': { base: 300, inc: 0 }, '600+0': { base: 600, inc: 0 },
   '900+10': { base: 900, inc: 10 }, '1800+0': { base: 1800, inc: 0 } };
 const BASE_SANS_PENDULE = 36000;      // pendule virtuelle des parties sans pendule (10 h)
+const CLE_REPRISE = 'chaxmat.partieEnCours';
+const MAX_AGE_REPRISE_MS = 14 * 86400 * 1000;
+const ORDRE_MAT = ['p', 'n', 'b', 'r', 'q'];
+const VAL_MAT = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const NOM_PIECE_SVG = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
 
 const J = {
   plateau: null, moteur: null, jeu: null, enCours: false, botPense: false, jeton: 0,
-  camp: 'w', elo: 450, demande: null, entree: null, ligne: null, rep: null, arbre: null,
+  camp: 'w', elo: 450, demande: null, entree: null, ligne: null, rep: null, arbre: null, libre: false,
   pendule: null, temps: { w: 0, b: 0 }, depuis: 0, minuteur: null,
-  durees: [], indices: 0, sortie: null, eloManuel: false, fin: null,
+  durees: [], indices: 0, sortie: null, sortieMsg: null, eloManuel: false, fin: null,
   motifs: new Set(), finales: false, occasions: [], occasionEnCours: null, dernierCadeau: -99,
+  niveauxAvant: {}, abandonPermis: true,
   perso: null, persoType: null,
   maiaElo: null, maiaEloAdv: null, moteurBot: null, maiaPanne: null,
+  pile: [], reprises: 0, vue: null, vueNouveau: false, materiel: null,
 };
 /* Les occasions tactiques : au plus une fois tous les ATTENTE_CADEAU demi-coups
    (davantage quand tu maîtrises le motif), et pas à chaque fois qu'elle est
@@ -56,6 +63,42 @@ const estFinale = (jeu) => pointsPieces(jeu) <= 26;
 function partiesBot() { S.d.partiesBot = S.d.partiesBot || {}; return S.d.partiesBot; }
 const nomCamp = (c) => (c === 'w' ? tx('les blancs') : tx('les noirs'));
 
+/* ------------------------------------------------------------- le matériel pris
+   Fonction pure sur history({ verbose: true }) : pièces prises triées pion → dame,
+   leur valeur en points, et l'écart réel sur l'échiquier (promotions comprises). */
+function materielPartie(coupsVerbose) {
+  const pris = { w: [], b: [] };
+  const pts = { w: 0, b: 0 };
+  const plateau = { w: 39, b: 39 };
+  for (const m of (coupsVerbose || [])) {
+    if (!m) continue;
+    const c = m.color;
+    const adv = c === 'w' ? 'b' : 'w';
+    const cap = m.captured || ((m.flags || '').includes('e') ? 'p' : null);
+    if (cap && VAL_MAT[cap]) {
+      pris[c].push(cap);
+      pts[c] += VAL_MAT[cap];
+      plateau[adv] -= VAL_MAT[cap];
+    }
+    if (m.promotion && VAL_MAT[m.promotion]) {
+      plateau[c] += VAL_MAT[m.promotion] - VAL_MAT.p;
+    }
+  }
+  const rang = (p) => ORDRE_MAT.indexOf(p);
+  pris.w.sort((a, b) => rang(a) - rang(b));
+  pris.b.sort((a, b) => rang(a) - rang(b));
+  return {
+    w: { pieces: pris.w, pts: pts.w },
+    b: { pieces: pris.b, pts: pts.b },
+    ecart: plateau.w - plateau.b,
+  };
+}
+function majMateriel() {
+  if (!J.jeu) { J.materiel = materielPartie([]); return; }
+  const h = J.jeu.history({ verbose: true });
+  J.materiel = materielPartie(J.vue === null ? h : h.slice(0, J.vue));
+}
+
 /* ------------------------------------------------------------- le niveau
    Ton dernier Elo chess.com : c'est l'échelle sur laquelle le bot est réglé.
    Sans partie chess.com, on estime ton niveau d'après tes gaffes (la même
@@ -80,11 +123,120 @@ function texteAuto(a) {
   return tx('Réglé d’après le niveau choisi dans Aujourd’hui.');
 }
 
+/* ------------------------------------------------------------- reprise d'une partie interrompue
+   Gardée dans localStorage (pas dans S.d : on ne synchronise pas GitHub à chaque
+   coup). Sur téléphone, Android tue souvent l'onglet en arrière-plan. */
+function clePendule(pd) {
+  if (!pd) return '';
+  return Object.keys(PENDULES).find(k => PENDULES[k].base === pd.base && PENDULES[k].inc === pd.inc) || '';
+}
+function lirePartieEnCours() {
+  try {
+    const brut = localStorage.getItem(CLE_REPRISE);
+    if (!brut) return null;
+    const obj = JSON.parse(brut);
+    if (!obj || obj.v !== 1 || !Array.isArray(obj.sans)) return null;
+    if (obj.camp !== 'w' && obj.camp !== 'b') return null;
+    if (typeof obj.t !== 'number' || Date.now() - obj.t > MAX_AGE_REPRISE_MS) return null;
+    return obj;
+  } catch (e) { /* stockage indisponible ou JSON corrompu */ return null; }
+}
+function sauverPartieEnCours() {
+  if (!J.enCours || !J.jeu) return;
+  const etat = {
+    v: 1,
+    t: Date.now(),
+    sans: J.jeu.history(),
+    camp: J.camp,
+    elo: J.elo,
+    adversaire: J.persoType || 'standard',
+    pendule: clePendule(J.pendule),
+    temps: { w: J.temps.w, b: J.temps.b },
+    durees: J.durees.slice(),
+    theme: J.entree ? { id: J.entree.id, ligne: J.ligne ? J.ligne.nom : null } : null,
+    rep: J.rep ? J.rep.id : null,
+    repNom: !J.entree && J.rep ? J.rep.nom : null,
+    motifs: [...J.motifs],
+    finales: !!J.finales,
+    occasions: J.occasions.map(o => Object.assign({}, o)),
+    occasionEnCours: J.occasionEnCours ? J.occasions.indexOf(J.occasionEnCours) : -1,
+    dernierCadeau: J.dernierCadeau,
+    niveauxAvant: Object.assign({}, J.niveauxAvant),
+    abandonPermis: J.abandonPermis,
+    sortie: J.sortie ? Object.assign({}, J.sortie) : null,
+    sortieMsg: J.sortieMsg,
+    indices: J.indices,
+    reprises: J.reprises,
+    pile: J.pile.map(s => Object.assign({}, s, {
+      temps: { w: s.temps.w, b: s.temps.b },
+      sortie: s.sortie ? Object.assign({}, s.sortie) : null,
+    })),
+    maiaElo: J.maiaElo,
+    maiaEloAdv: J.maiaEloAdv,
+    orientation: J.plateau ? J.plateau.orientation : J.camp,
+  };
+  try { localStorage.setItem(CLE_REPRISE, JSON.stringify(etat)); } catch (e) { /* stockage indisponible */ }
+}
+function effacerPartieEnCours() {
+  try { localStorage.removeItem(CLE_REPRISE); } catch (e) { /* stockage indisponible */ }
+}
+function dateRelative(ms) {
+  const diff = Math.max(0, Date.now() - ms);
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return tx('à l’instant');
+  if (min < 60) return tx('il y a {0} min', [min]);
+  const h = Math.floor(min / 60);
+  if (h < 24) return tx('il y a {0} h', [h]);
+  const j = Math.floor(h / 24);
+  if (j === 1) return tx('hier');
+  return tx('il y a {0} jours', [j]);
+}
+function nomAdversaireReprise(obj) {
+  const adv = obj.adversaire || 'standard';
+  if (adv !== 'standard' && NOMS_ADVERSAIRES()[adv]) return NOMS_ADVERSAIRES()[adv];
+  return tx('le bot ({0})', [obj.elo]);
+}
+function rendreReprise() {
+  const z = $('#jouer-reprise'); if (!z) return;
+  const obj = !J.enCours ? lirePartieEnCours() : null;
+  if (!obj) { z.hidden = true; z.innerHTML = ''; return; }
+  z.hidden = false; z.innerHTML = '';
+  const nbCoups = Math.ceil(obj.sans.length / 2);
+  z.append(
+    el('p', {}, tx('Partie en cours contre {0} · {1} coup(s) · {2}', [nomAdversaireReprise(obj), nbCoups, dateRelative(obj.t)])),
+    el('div', { class: 'ligne-ctrl' },
+      el('button', { class: 'b', id: 'jouer-reprendre', onclick: () => reprendrePartie(obj) }, tx('Reprendre la partie')),
+      el('button', { class: 'b g', id: 'jouer-oublier', onclick: () => { effacerPartieEnCours(); rendreReprise(); } }, tx('Oublier'))));
+}
+function demandeDepuisInfos(b, couleur) {
+  b = b || {};
+  const e = b.theme && Bot.LIVRE.find(x => x.id === b.theme.id);
+  const ligne = e && b.theme.ligne ? e.lignes.find(l => l.nom === b.theme.ligne) : null;
+  const rep = b.rep ? repDe(b.rep) : null;
+  const extra = { motifs: Array.isArray(b.motifs) ? b.motifs.slice() : [], finales: !!b.finales };
+  return e || rep
+    ? Object.assign({ type: 'ouverture', entree: e || null, ligne, rep: !e && rep ? { id: rep.id, nom: rep.nom, camp: rep.camp } : null, camp: couleur }, extra)
+    : (extra.motifs.length || extra.finales ? Object.assign({ type: 'jeu', camp: couleur }, extra) : { type: 'aucun' });
+}
+function reprendrePartie(obj) {
+  if (!obj) return;
+  const demande = demandeDepuisInfos(obj, obj.camp);
+  lancerPartie({
+    reprise: obj,
+    demande,
+    camp: obj.camp,
+    pendule: obj.pendule || '',
+    elo: obj.elo,
+    adversaire: obj.adversaire || 'standard',
+  });
+}
+
 /* ------------------------------------------------------------- l'écran d'accueil */
 function vueJouer() {
   if (J.enCours || J.fin) { $('#jouer-accueil').hidden = true; $('#jouer-partie').hidden = false; return; }
   $('#jouer-accueil').hidden = false; $('#jouer-partie').hidden = true;
   brancherJouer();
+  rendreReprise();
   if (typeof majAdversaires === 'function') { majAdversaires(); rendrePerso(); }
   if (!J.eloManuel) majEloAuto();
   majCompris();
@@ -106,8 +258,11 @@ function brancherJouer() {
   $('#jouer-abandon-bot').addEventListener('change', () => { S.d.reglages.botAbandonne = $('#jouer-abandon-bot').checked; sauver(); });
   $('#jouer-go').addEventListener('click', lancerPartie);
   if ($('#jouer-adversaire')) $('#jouer-adversaire').addEventListener('change', () => { choisirAdversaire(); majElo(J.elo); });
+  $('#jeu-reprendre').addEventListener('click', reprendreCoup);
   $('#jeu-tourner').addEventListener('click', () => {
+    if (!J.plateau) return;
     J.plateau.orientation = J.plateau.orientation === 'w' ? 'b' : 'w'; J.plateau.dessiner(); majPendules();
+    if (J.enCours) sauverPartieEnCours();
   });
   $('#jeu-abandon').addEventListener('click', (e) => {
     if (!J.enCours) return;
@@ -115,6 +270,44 @@ function brancherJouer() {
     terminer({ gagnant: J.camp === 'w' ? 'b' : 'w', raison: 'abandon' });
   });
   $('#jeu-indice').addEventListener('click', indiceLigne);
+  $('#jeu-debut').addEventListener('click', () => allerVue(0));
+  $('#jeu-prec').addEventListener('click', () => {
+    if (!J.jeu) return;
+    const pos = J.vue === null ? J.jeu.history().length : J.vue;
+    allerVue(pos - 1);
+  });
+  $('#jeu-suiv').addEventListener('click', () => {
+    if (!J.jeu || J.vue === null) return;
+    allerVue(J.vue + 1);
+  });
+  $('#jeu-actuel').addEventListener('click', () => {
+    if (!J.jeu) return;
+    allerVue(J.jeu.history().length);
+  });
+  document.addEventListener('keydown', toucheJeu);
+}
+function toucheJeu(e) {
+  const p = $('#p-jouer'), partie = $('#jouer-partie');
+  if (!p || !p.classList.contains('actif') || !partie || partie.hidden || !J.jeu) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const t = e.target;
+  const tag = t && t.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+    || (t && (t.isContentEditable || (t.closest && t.closest('[role="listbox"]'))))) return;
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    const pos = J.vue === null ? J.jeu.history().length : J.vue;
+    allerVue(pos - 1);
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    if (J.vue !== null) allerVue(J.vue + 1);
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    allerVue(0);
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    allerVue(J.jeu.history().length);
+  }
 }
 function majEloAuto() {
   const a = eloAuto();
@@ -315,21 +508,26 @@ function repLie(r) {
 function lancerPartie(opts) {
   if (DEGRADE) { $('#jouer-etat').textContent = tx('Le bot a besoin de Stockfish : lance l’entraîneur avec son serveur local.'); return; }
   if (typeof BP !== 'undefined' && BP.enCours) { $('#jouer-etat').textContent = tx('Attends la fin de l’apprentissage du bot personnalisé (plus bas), ou arrête-le.'); return; }
+  brancherJouer();
   opts = opts && !(opts instanceof Event) ? opts : {};
-  const r = opts.demande || J.demande || Bot.comprendre($('#jouer-texte').value, repsPourBot());
-  const choixCamp = opts.camp || $('#jouer-camp').value;
+  const repSauvee = opts.reprise || null;
+  const r = opts.demande || (repSauvee ? demandeDepuisInfos(repSauvee, repSauvee.camp) : null)
+    || J.demande || Bot.comprendre($('#jouer-texte').value, repsPourBot());
+  const choixCamp = opts.camp || (repSauvee ? repSauvee.camp : $('#jouer-camp').value);
   const themeOk = r.type === 'ouverture';
   const motifs = new Set(r.type === 'ouverture' || r.type === 'jeu' ? (r.motifs || []) : []);
   const finales = (r.type === 'ouverture' || r.type === 'jeu') && !!r.finales;
   const camp = choixCamp !== 'auto' ? choixCamp : (themeOk || r.camp ? r.camp : (Math.random() < 0.5 ? 'w' : 'b'));
-  const pd = PENDULES[opts.pendule !== undefined ? opts.pendule : $('#jouer-pendule').value] || null;
+  const clePd = opts.pendule !== undefined ? opts.pendule : (repSauvee ? (repSauvee.pendule || '') : $('#jouer-pendule').value);
+  const pd = PENDULES[clePd] || null;
   const entree = themeOk ? r.entree : null;
   const rep = themeOk ? repLie(r) : null;
   const exemple = entree && entree.rep ? (window.REPS_INITIAUX || []).find(x => x.id === entree.rep) : null;
   /* partie libre : le bot pioche ses premiers coups dans tout le livre */
   /* bot personnalisé / miroir : en partie libre, il ouvre avec le livre appris */
   const bpBrut = typeof botPerso === 'function' ? botPerso() : null;
-  const adv = opts.adversaire ? adversaireValide(opts.adversaire, bpBrut) : adversaireChoisi();
+  const advDemande = opts.adversaire || (repSauvee ? repSauvee.adversaire : null);
+  const adv = advDemande ? adversaireValide(advDemande, bpBrut) : adversaireChoisi();
   const bp = adv !== 'standard' ? bpBrut : null;
   J.perso = bp ? (adv === 'coriace' ? (bp.mc || (bp.wc ? { w: bp.wc } : null))
     : adv === 'perso' ? (bp.m || (bp.w ? { w: bp.w } : null)) : null) : null;
@@ -340,26 +538,60 @@ function lancerPartie(opts) {
   J.arbre = themeOk
     ? Bot.arbre({ entree, ligne: r.ligne, aretesRep: rep ? rep.aretes : null, aretesExemple: exemple && !rep ? exemple.aretes : null })
     : (livreAdv && livreAdv.size ? livreAdv : Bot.arbre({ entree: { lignes: Bot.LIVRE.flatMap(e => e.lignes) }, ligne: null }));
-  const elo = opts.elo || J.elo;
+  const elo = opts.elo || (repSauvee && repSauvee.elo) || J.elo;
   const maiaOk = typeof Maia !== 'undefined' && Maia.disponible();
+  const memeAdv = repSauvee && adv === (repSauvee.adversaire || 'standard');
   let maiaElo = null;
   if (maiaOk) {
-    if (adv === 'standard') maiaElo = Maia.eloDepuisChesscom(elo);
+    if (memeAdv && typeof repSauvee.maiaElo === 'number') maiaElo = repSauvee.maiaElo;
+    else if (adv === 'standard') maiaElo = Maia.eloDepuisChesscom(elo);
     else if (adv === 'perso' && bp.maia) maiaElo = bp.maia.elo;
     else if (adv === 'coriace' && bp.maia) maiaElo = bp.maia.eloCoriace;
     else if (adv === 'miroir' && bp.miroir) maiaElo = bp.miroir.elo;
   }
-  const maiaEloAdv = maiaOk ? Maia.eloDepuisChesscom(eloAuto().elo) : null;
+  const maiaEloAdv = maiaOk
+    ? (repSauvee && typeof repSauvee.maiaEloAdv === 'number' ? repSauvee.maiaEloAdv : Maia.eloDepuisChesscom(eloAuto().elo))
+    : null;
+  const jeu = new Chess();
+  if (repSauvee) {
+    for (const san of repSauvee.sans) {
+      let mv;
+      try { mv = jeu.move(san); } catch (e) { mv = null; }
+      if (!mv) break;
+    }
+  }
+  const nbPlies = jeu.history().length;
+  const baseMs = (pd ? pd.base : BASE_SANS_PENDULE) * 1000;
+  const temps = repSauvee && repSauvee.temps && typeof repSauvee.temps.w === 'number' && typeof repSauvee.temps.b === 'number'
+    ? { w: repSauvee.temps.w, b: repSauvee.temps.b } : { w: baseMs, b: baseMs };
+  const durees = repSauvee && Array.isArray(repSauvee.durees) ? repSauvee.durees.slice(0, nbPlies) : [];
+  const occasions = repSauvee && Array.isArray(repSauvee.occasions)
+    ? repSauvee.occasions.filter(o => o && o.ply < nbPlies).map(o => Object.assign({}, o)) : [];
+  const occasionEnCours = repSauvee && typeof repSauvee.occasionEnCours === 'number'
+    && repSauvee.occasionEnCours >= 0 && occasions[repSauvee.occasionEnCours]
+    ? occasions[repSauvee.occasionEnCours] : null;
+  const sortie = repSauvee && repSauvee.sortie && repSauvee.sortie.ply < nbPlies ? Object.assign({}, repSauvee.sortie) : null;
+  const pile = repSauvee && Array.isArray(repSauvee.pile)
+    ? repSauvee.pile.filter(s => s && typeof s.ply === 'number' && s.ply < nbPlies).map(s => Object.assign({}, s, {
+      temps: s.temps ? { w: s.temps.w, b: s.temps.b } : { w: baseMs, b: baseMs },
+      sortie: s.sortie ? Object.assign({}, s.sortie) : null,
+    })) : [];
   const jeton = J.jeton + 1;
   Object.assign(J, {
-    jeu: new Chess(), enCours: true, botPense: false, jeton, camp,
+    jeu, enCours: true, botPense: false, jeton, camp,
     elo, entree, ligne: themeOk ? r.ligne : null, rep, libre: !themeOk,
-    motifs, finales, occasions: [], occasionEnCours: null, dernierCadeau: -99,
-    niveauxAvant: Object.fromEntries([...motifs].map(m => [m, niveauDe(m)])),
-    abandonPermis: S.d.reglages.botAbandonne !== false,
-    pendule: pd, temps: { w: (pd ? pd.base : BASE_SANS_PENDULE) * 1000, b: (pd ? pd.base : BASE_SANS_PENDULE) * 1000 },
-    depuis: Date.now(), durees: [], indices: 0, sortie: null, fin: null, sortieMsg: null,
+    motifs, finales, occasions, occasionEnCours,
+    dernierCadeau: repSauvee && typeof repSauvee.dernierCadeau === 'number' ? repSauvee.dernierCadeau : -99,
+    niveauxAvant: repSauvee && repSauvee.niveauxAvant && typeof repSauvee.niveauxAvant === 'object'
+      ? Object.assign({}, repSauvee.niveauxAvant) : Object.fromEntries([...motifs].map(m => [m, niveauDe(m)])),
+    abandonPermis: repSauvee && typeof repSauvee.abandonPermis === 'boolean'
+      ? repSauvee.abandonPermis : S.d.reglages.botAbandonne !== false,
+    pendule: pd, temps, depuis: Date.now(), durees,
+    indices: repSauvee && typeof repSauvee.indices === 'number' ? repSauvee.indices : 0,
+    reprises: repSauvee && typeof repSauvee.reprises === 'number' ? repSauvee.reprises : 0,
+    pile, sortie, sortieMsg: sortie ? (repSauvee.sortieMsg || null) : null, fin: null,
     maiaElo, maiaEloAdv, moteurBot: null, maiaPanne: null,
+    vue: null, vueNouveau: false,
   });
   majMaiaPanne();
   /* On lance le chargement de Maia en arrière-plan dès le début de la partie,
@@ -386,25 +618,27 @@ function lancerPartie(opts) {
       ? tx('Tu joues {0} contre {1} (niveau Maia {2}) · {3}', [nomCamp(camp), NOMS_ADVERSAIRES()[J.persoType], J.maiaElo, textePendule(pd)])
       : tx('Tu joues {0} contre {1} ({2}) · {3}', [nomCamp(camp), NOMS_ADVERSAIRES()[J.persoType], J.elo, textePendule(pd)]))
     : tx('Tu joues {0} contre le bot ({1}) · {2}', [nomCamp(camp), J.elo, textePendule(pd)]);
-  J.plateau.persistantes = {};
-  J.plateau.position(J.jeu.fen(), camp);
+  const hist = J.jeu.history({ verbose: true });
+  const dernier = hist.length ? hist[hist.length - 1] : null;
+  const orientation = repSauvee && (repSauvee.orientation === 'w' || repSauvee.orientation === 'b') ? repSauvee.orientation : camp;
+  J.plateau.persistantes = dernier ? { [dernier.from]: 'dernier', [dernier.to]: 'dernier' } : {};
+  J.plateau.marques = J.plateau.persistantes;
+  J.plateau.position(J.jeu.fen(), orientation);
   clearInterval(J.minuteur);
   J.minuteur = setInterval(tic, 200);
+  majMateriel();
   majEcran();
+  if (repSauvee && finSiBesoin()) return;
+  sauverPartieEnCours();
   window.scrollTo(0, 0);
   if (J.jeu.turn() !== camp) jouerBot();
 }
 function rejouerTheme(p) {
   const b = p.bot || {};
-  const e = b.theme && Bot.LIVRE.find(x => x.id === b.theme.id);
-  const ligne = e && b.theme.ligne ? e.lignes.find(l => l.nom === b.theme.ligne) : null;
-  const rep = b.rep ? repDe(b.rep) : null;
-  const extra = { motifs: b.motifs || [], finales: !!b.finales };
-  const demande = e || rep ? Object.assign({ type: 'ouverture', entree: e || null, ligne, rep: !e && rep ? { id: rep.id, nom: rep.nom, camp: rep.camp } : null, camp: p.couleur }, extra)
-    : (extra.motifs.length || extra.finales ? Object.assign({ type: 'jeu', camp: p.couleur }, extra) : { type: 'aucun' });
+  const demande = demandeDepuisInfos(b, p.couleur);
   onglet('jouer');
   if (!J.eloManuel) majEloAuto();
-  const pd = b.pendule ? Object.keys(PENDULES).find(k => PENDULES[k].base === b.pendule.base && PENDULES[k].inc === b.pendule.inc) || '' : '';
+  const pd = clePendule(b.pendule);
   lancerPartie({ demande, camp: p.couleur, pendule: pd, elo: J.elo, adversaire: b.perso || 'standard' });
 }
 
@@ -433,18 +667,106 @@ function acterCoup(mv, livre) {
 }
 const coupHumainPlateau = (de, vers, m) => coupHumain(m);
 function coupHumain(m) {
-  if (!J.enCours || J.botPense || J.jeu.turn() !== J.camp) return;
+  if (!J.enCours || J.botPense || J.jeu.turn() !== J.camp || J.vue !== null) return;
   const livre = livreIci();
+  const snap = {
+    ply: J.jeu.history().length,
+    temps: { w: J.temps.w, b: J.temps.b },
+    durees: J.durees.length,
+    sortie: J.sortie ? Object.assign({}, J.sortie) : null,
+    sortieMsg: J.sortieMsg,
+    occasions: J.occasions.length,
+    occasionEnCours: J.occasionEnCours ? J.occasions.indexOf(J.occasionEnCours) : -1,
+    dernierCadeau: J.dernierCadeau,
+  };
   let mv; try { mv = J.jeu.move({ from: m.from, to: m.to, promotion: m.promotion || 'q' }); } catch (e) { return; }
   if (!mv) return;
+  J.pile.push(snap);
   acterCoup(mv, livre);
   J.plateau.onCoup = null;
   J.plateau.persistantes = { [mv.from]: 'dernier', [mv.to]: 'dernier' };
   J.plateau.marques = J.plateau.persistantes;
   J.plateau.animerVers(J.jeu.fen(), mv);
+  majMateriel();
   majEcran();
   if (finSiBesoin()) return;
-  setTimeout(jouerBot, 30);
+  sauverPartieEnCours();
+  const jeton = J.jeton;
+  setTimeout(() => { if (J.jeton === jeton) jouerBot(); }, 30);
+}
+/* Annule le dernier coup de l'utilisateur (et la réponse du bot s'il a déjà
+   joué), pour revenir exactement à sa position d'avant. */
+function reprendreCoup() {
+  if (!J.enCours || !J.pile.length) return;
+  J.jeton++;
+  if (J.botPense) {
+    if (J.moteur) J.moteur.arreter();
+    J.botPense = false;
+  }
+  const snap = J.pile.pop();
+  while (J.jeu.history().length > snap.ply) {
+    if (!J.jeu.undo()) break;
+  }
+  J.temps = { w: snap.temps.w, b: snap.temps.b };
+  J.durees = J.durees.slice(0, snap.durees);
+  J.sortie = snap.sortie ? Object.assign({}, snap.sortie) : null;
+  J.sortieMsg = snap.sortieMsg;
+  J.occasions = J.occasions.slice(0, snap.occasions);
+  if (typeof snap.occasionEnCours === 'number' && snap.occasionEnCours >= 0 && J.occasions[snap.occasionEnCours]) {
+    J.occasionEnCours = J.occasions[snap.occasionEnCours];
+    J.occasionEnCours.trouve = null;
+    delete J.occasionEnCours.joue;
+  } else {
+    J.occasionEnCours = null;
+  }
+  J.dernierCadeau = snap.dernierCadeau;
+  J.depuis = Date.now();
+  J.reprises++;
+  J.vue = null;
+  J.vueNouveau = false;
+  const h = J.jeu.history({ verbose: true });
+  const dernier = h.length ? h[h.length - 1] : null;
+  J.plateau.persistantes = dernier ? { [dernier.from]: 'dernier', [dernier.to]: 'dernier' } : {};
+  J.plateau.marques = J.plateau.persistantes;
+  J.plateau.position(J.jeu.fen(), J.plateau.orientation);
+  J.plateau.onCoup = coupHumainPlateau;
+  majMateriel();
+  majEcran();
+  sauverPartieEnCours();
+}
+/* Revoir une position antérieure (0 = départ ; >= nb coups = position actuelle). */
+function allerVue(ply) {
+  if (!J.jeu || !J.plateau) return;
+  const h = J.jeu.history();
+  const n = h.length;
+  ply = Math.max(0, Math.min(n, ply));
+  if (ply >= n) {
+    if (J.vue === null) return;
+    J.vue = null;
+    J.vueNouveau = false;
+    const hv = J.jeu.history({ verbose: true });
+    const dernier = hv.length ? hv[hv.length - 1] : null;
+    J.plateau.persistantes = dernier ? { [dernier.from]: 'dernier', [dernier.to]: 'dernier' } : {};
+    J.plateau.marques = J.plateau.persistantes;
+    J.plateau.position(J.jeu.fen(), J.plateau.orientation);
+    J.plateau.onCoup = J.enCours && !J.botPense && J.jeu.turn() === J.camp ? coupHumainPlateau : null;
+    majMateriel();
+    majEcran();
+    return;
+  }
+  if (J.vue === ply) return;
+  J.vue = ply;
+  const g = new Chess();
+  let dernier = null;
+  for (let i = 0; i < ply; i++) {
+    try { dernier = g.move(h[i]); } catch (e) { break; }
+  }
+  J.plateau.onCoup = null;
+  J.plateau.persistantes = dernier ? { [dernier.from]: 'dernier', [dernier.to]: 'dernier' } : {};
+  J.plateau.marques = J.plateau.persistantes;
+  J.plateau.position(g.fen(), J.plateau.orientation);
+  majMateriel();
+  majEcran();
 }
 async function jouerBot() {
   if (!J.enCours || J.jeu.turn() === J.camp) return;
@@ -497,11 +819,19 @@ async function jouerBot() {
   J.botPense = false;
   if (!mv) return;
   acterCoup(mv, livre);
-  J.plateau.persistantes = { [mv.from]: 'dernier', [mv.to]: 'dernier' };
-  J.plateau.marques = J.plateau.persistantes;
-  J.plateau.animerVers(J.jeu.fen(), mv);
-  if (!finSiBesoin()) J.plateau.onCoup = coupHumainPlateau;
+  if (J.vue !== null) {
+    J.vueNouveau = true;
+    if (typeof Son !== 'undefined') Son.pourCoup(mv);
+  } else {
+    J.plateau.persistantes = { [mv.from]: 'dernier', [mv.to]: 'dernier' };
+    J.plateau.marques = J.plateau.persistantes;
+    J.plateau.animerVers(J.jeu.fen(), mv);
+    majMateriel();
+  }
+  if (finSiBesoin()) return;
+  if (J.vue === null) J.plateau.onCoup = coupHumainPlateau;
   majEcran();
+  sauverPartieEnCours();
 }
 /* La situation du coup choisi, pour le temps de réflexion (voir
    Bot.tempsReflexion) : reprise, prise, échec, roque, nombre de coups. */
@@ -652,7 +982,7 @@ function verifierOccasion(meilleurApres, mat) {
   sauver();
 }
 function indiceLigne() {
-  if (!J.enCours || J.botPense || J.jeu.turn() !== J.camp) return;
+  if (!J.enCours || J.botPense || J.jeu.turn() !== J.camp || J.vue !== null) return;
   const l = livreIci();
   if (!l.length) return;
   J.indices++;
@@ -662,6 +992,7 @@ function indiceLigne() {
   $('#jeu-livre').innerHTML = '';
   $('#jeu-livre').append(el('div', { class: 'msg info', html: tx('La ligne joue <span class="mv good">{0}</span>.', [fr(meilleur.s)])
     + (l.length > 1 ? tx(' Autres coups du livre : {0}.', [l.filter(a => a !== meilleur).map(a => fr(a.s)).join(', ')]) : '') }));
+  sauverPartieEnCours();
 }
 
 /* ------------------------------------------------------------- la pendule */
@@ -674,7 +1005,35 @@ function texteTemps(ms) {
   const t = Math.ceil(s);
   return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 }
+function blocMateriel(c) {
+  const mat = J.materiel;
+  if (!mat) return null;
+  const info = mat[c];
+  const avantage = c === 'w' ? mat.ecart : -mat.ecart;
+  if (!info.pieces.length && avantage <= 0) return null;
+  const z = el('span', { class: 'pd-mat' });
+  if (info.pieces.length) {
+    const liste = el('span', { class: 'pris-liste' });
+    const coulPrise = c === 'w' ? 'black' : 'white';
+    let prec = null;
+    for (const p of info.pieces) {
+      const ic = svgEl('svg', {
+        viewBox: '0 0 45 45',
+        class: 'pris-ic' + (coulPrise === 'black' ? ' noire' : '') + (p === prec ? ' meme' : ''),
+        'aria-hidden': 'true',
+      });
+      ic.append(svgEl('use', { href: `#${coulPrise}-${NOM_PIECE_SVG[p]}` }));
+      liste.append(ic);
+      prec = p;
+    }
+    z.append(liste);
+  }
+  if (info.pts > 0) z.append(el('span', { class: 'pd-pts' }, info.pts > 1 ? tx('{0} pts', [info.pts]) : tx('1 pt')));
+  if (avantage > 0) z.append(el('strong', { class: 'pd-ecart' }, '+' + avantage));
+  return z;
+}
 function majPendules() {
+  if (!J.jeu) return;
   const bas = J.plateau ? J.plateau.orientation : J.camp, haut = bas === 'w' ? 'b' : 'w';
   for (const [id, c] of [['#pendule-haut', haut], ['#pendule-bas', bas]]) {
     const z = $(id); if (!z) continue;
@@ -682,14 +1041,15 @@ function majPendules() {
     const actif = J.enCours && J.jeu.turn() === c;
     z.className = 'pendule' + (actif ? ' actif' : '') + (J.pendule && resteDe(c) < 20000 ? ' presse' : '');
     z.innerHTML = '';
-    ajouterA(z, el('span', { class: 'pd-qui' }, el('span', { class: 'rep-pion ' + c, 'aria-hidden': 'true' }), qui),
+    ajouterA(z,
+      el('span', { class: 'pd-qui' }, el('span', { class: 'rep-pion ' + c, 'aria-hidden': 'true' }), qui),
+      blocMateriel(c),
       J.pendule ? el('span', { class: 'pd-temps' }, texteTemps(resteDe(c))) : null);
   }
 }
 function tic() {
-  if (!J.enCours) return;
+  if (!J.enCours || !J.pendule) return;
   majPendules();
-  if (!J.pendule) return;
   const c = J.jeu.turn();
   if (resteDe(c) <= 0) {
     J.temps[c] = 0;
@@ -705,13 +1065,54 @@ function materielPourMater(jeu, c) {
 }
 
 /* ------------------------------------------------------------- l'écran de partie */
+function majNav() {
+  const n = J.jeu ? J.jeu.history().length : 0;
+  const pos = J.vue === null ? n : J.vue;
+  const bDebut = $('#jeu-debut'), bPrec = $('#jeu-prec'), bSuiv = $('#jeu-suiv'), bActuel = $('#jeu-actuel');
+  if (bDebut) bDebut.disabled = pos <= 0;
+  if (bPrec) bPrec.disabled = pos <= 0;
+  if (bSuiv) bSuiv.disabled = J.vue === null;
+  if (bActuel) {
+    bActuel.disabled = J.vue === null;
+    bActuel.classList.toggle('nouveau', !!(J.vue !== null && J.vueNouveau));
+  }
+  const txt = $('#jeu-nav-txt');
+  if (!txt) return;
+  if (J.vue === null) {
+    txt.textContent = '';
+  } else if (J.vue === 0) {
+    txt.textContent = tx('Position de départ');
+  } else {
+    const h = J.jeu.history();
+    const i = J.vue - 1, num = Math.floor(i / 2) + 1;
+    const lib = (i % 2 === 0 ? num + '.' : num + '…') + fr(h[i]);
+    txt.textContent = tx('Après {0}', [lib]);
+  }
+}
 function majEcran() {
   majPendules(); majEtat();
   const h = J.jeu.history();
   const z = $('#jeu-coups'); z.innerHTML = '';
-  libellesCoups(h).forEach((t, i) => z.append(el('span', { class: (i % 2 === 0) === (J.camp === 'w') ? 'ok' : 'att' }, t)));
+  libellesCoups(h).forEach((t, i) => {
+    const ply = i + 1;
+    const cls = ((i % 2 === 0) === (J.camp === 'w') ? 'ok' : 'att') + (J.vue === ply ? ' vu' : '');
+    z.append(el('button', {
+      type: 'button',
+      class: cls,
+      'data-ply': String(ply),
+      'aria-current': J.vue === ply ? 'step' : null,
+      onclick: () => allerVue(ply),
+    }, t));
+  });
+  majNav();
+  if ($('#jeu-reprendre')) $('#jeu-reprendre').disabled = !(J.enCours && J.pile.length > 0);
   $('#jeu-livre').innerHTML = '';
-  if (J.libre) return;
+  /* « Coup de la ligne » n'a de sens que dans un thème d'ouverture */
+  $('#jeu-indice').hidden = !!J.libre;
+  if (J.libre) {
+    $('#jeu-indice').disabled = true;
+    return;
+  }
   const l = livreIci();
   const s = J.sortie;
   if (s && !J.sortieMsg) {
@@ -722,7 +1123,7 @@ function majEcran() {
   }
   if (J.sortieMsg) $('#jeu-livre').append(el('p', { class: 'sous', style: 'margin:8px 0 0' }, J.sortieMsg));
   else if (l.length) $('#jeu-livre').append(el('p', { class: 'sous', style: 'margin:8px 0 0' }, tx('Dans la ligne.')));
-  $('#jeu-indice').disabled = !(J.enCours && l.length && J.jeu.turn() === J.camp);
+  $('#jeu-indice').disabled = !(J.enCours && l.length && J.jeu.turn() === J.camp && J.vue === null);
 }
 function majEtat() {
   const z = $('#jeu-etat'); if (!z) return;
@@ -748,14 +1149,27 @@ function terminer({ gagnant, raison }) {
   if (raison === 'mat' && gagnant === J.camp) verifierOccasion(undefined, true);
   J.enCours = false; J.botPense = false; J.jeton++;
   clearInterval(J.minuteur);
+  effacerPartieEnCours();
   if (J.plateau) J.plateau.onCoup = null;
   if (J.moteur) J.moteur.arreter();
+  if (J.vue !== null) {
+    J.vue = null; J.vueNouveau = false;
+    const h = J.jeu.history({ verbose: true });
+    const dernier = h.length ? h[h.length - 1] : null;
+    if (J.plateau) {
+      J.plateau.persistantes = dernier ? { [dernier.from]: 'dernier', [dernier.to]: 'dernier' } : {};
+      J.plateau.marques = J.plateau.persistantes;
+      J.plateau.position(J.jeu.fen(), J.plateau.orientation);
+    }
+  }
+  majMateriel();
   const score = gagnant === null ? .5 : (gagnant === J.camp ? 1 : 0);
   const resultat = gagnant === null ? '1/2-1/2' : (gagnant === 'w' ? '1-0' : '0-1');
   const p = enregistrerPartie(score, resultat, raison);
   J.fin = p;
-  majPendules(); majEtat();
+  majEcran();
   $('#jeu-abandon').hidden = true; $('#jeu-indice').disabled = true;
+  if ($('#jeu-reprendre')) $('#jeu-reprendre').disabled = true;
   const titre = score === 1 ? tx('Tu as gagné') : score === .5 ? tx('Partie nulle') : tx('Tu as perdu');
   const comment = {
     mat: score === 1 ? tx('par mat.') : tx('le bot t’a maté.'), abandon: tx('tu as abandonné.'), abandon_bot: tx('le bot a abandonné.'),
@@ -768,9 +1182,9 @@ function terminer({ gagnant, raison }) {
   z.append(el('div', { class: 'msg ' + (score === 1 ? 'ok' : score === 0 ? 'ko' : 'info') },
     el('strong', {}, titre), ' — ', comment),
   el('div', { class: 'ligne-ctrl', style: 'margin-top:10px' },
-    el('button', { class: 'b', onclick: () => { J.fin = null; ouvrirBilan(p, () => onglet('jouer')); } }, tx('Voir le bilan')),
-    el('button', { class: 'b g', onclick: () => { J.fin = null; rejouerTheme(p); } }, J.libre ? tx('Rejouer') : tx('Rejouer ce thème')),
-    el('button', { class: 'b g', onclick: () => { J.fin = null; vueJouer(); } }, tx('Retour'))));
+    el('button', { class: 'b', onclick: () => { J.fin = null; J.vue = null; J.vueNouveau = false; ouvrirBilan(p, () => onglet('jouer')); } }, tx('Voir le bilan')),
+    el('button', { class: 'b g', onclick: () => { J.fin = null; J.vue = null; J.vueNouveau = false; rejouerTheme(p); } }, J.libre ? tx('Rejouer') : tx('Rejouer ce thème')),
+    el('button', { class: 'b g', onclick: () => { J.fin = null; J.vue = null; J.vueNouveau = false; vueJouer(); } }, tx('Retour'))));
 }
 function enregistrerPartie(score, resultat, raison) {
   const sans = J.jeu.history();
@@ -799,6 +1213,7 @@ function enregistrerPartie(score, resultat, raison) {
     theme: J.entree ? { id: J.entree.id, ligne: J.ligne ? J.ligne.nom : null } : null,
     rep: J.rep ? J.rep.id : null, repNom: !J.entree && J.rep ? J.rep.nom : null,
   };
+  if (J.reprises) p.bot.reprises = J.reprises;
   if (J.motifs.size) {
     p.bot.motifs = [...J.motifs];
     p.bot.occasions = J.occasions.map(o => ({ ply: o.ply, motif: o.motif, niveau: o.niveau, sol: o.sol,
@@ -825,11 +1240,13 @@ function bilanTheme(B) {
   const tactique = !!(info.motifs && info.motifs.length), finale = !!info.finales;
   if (!entree && !rep && !tactique && !finale) {
     z.append(el('p', { style: 'margin:0' }, tx('Partie libre, sans thème : le bilan ci-dessous porte sur toute la partie.')));
+    if (info.reprises) z.append(el('p', { class: 'sous', style: 'margin:6px 0 0' }, tx('Tu as repris {0} coup(s).', [info.reprises])));
     return z;
   }
   if (entree || rep) bilanOuverture(B, z, entree, rep);
   if (tactique) bilanTactique(B, z);
   if (finale) bilanFinale(B, z);
+  if (info.reprises) z.append(el('p', { class: 'sous', style: 'margin:8px 0 0' }, tx('Tu as repris {0} coup(s).', [info.reprises])));
   const lecon = entree && entree.rep && typeof lecons === 'function' ? lecons().find(l => l.rep === entree.rep) : null;
   ajouterA(z, el('div', { class: 'ligne-ctrl', style: 'margin:12px 0 0' },
     el('button', { class: 'b', onclick: () => rejouerTheme(p) }, tx('Rejouer ce thème')),
@@ -1026,4 +1443,11 @@ function bilanFinale(B, z) {
   z.append(el('p', { style: 'margin:0 0 8px' }, erreurs.length
     ? [el('strong', {}, erreurs.length > 1 ? tx('{0} erreurs en finale : ', [erreurs.length]) : tx('Une erreur en finale : ')), ...erreurs.slice(0, 8).map(n => boutonCoup(n.i))]
     : tx('Aucune erreur d’un point ou plus en finale.')));
+}
+
+/* Au démarrage : prépare la carte de reprise dans « Jouer » sans changer d'onglet. */
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', () => {
+    if (typeof $ === 'function') rendreReprise();
+  });
 }

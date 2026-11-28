@@ -279,5 +279,103 @@ test('application', { timeout: 600000 }, async (t) => {
     }
   });
 
+  await t.test('confort de la partie', async () => {
+    const mat = await page.evaluate(() => {
+      const c = new Chess();
+      for (const s of ['e4', 'd5', 'exd5', 'Qxd5', 'Nc3', 'Qe5+', 'Be2', 'Qxe2+', 'Qxe2']) c.move(s);
+      return materielPartie(c.history({ verbose: true }));
+    });
+    assert.deepStrictEqual(mat, { w: { pieces: ['p', 'q'], pts: 10 }, b: { pieces: ['p', 'b'], pts: 4 }, ecart: 6 });
+
+    await page.click('nav button[data-onglet="jouer"]');
+    await page.waitForFunction(() => !document.getElementById('jouer-accueil').hidden);
+    await page.evaluate(() => {
+      window.__origConfort = { suitLivre: Bot.suitLivre, tempsReflexion: Bot.tempsReflexion };
+      Bot.suitLivre = () => 0;
+      Bot.tempsReflexion = () => 0;
+    });
+    try {
+      await page.fill('#jouer-texte', '');
+      await page.waitForTimeout(250);
+      await page.selectOption('#jouer-camp', 'w');
+      await page.selectOption('#jouer-adversaire', 'standard');
+      await page.selectOption('#jouer-pendule', '');
+      await page.click('#jouer-go');
+      await page.waitForFunction(() => J.enCours && !J.botPense && J.jeu.turn() === 'w', null, { timeout: 30000 });
+
+      for (let k = 0; k < 2; k++) {
+        const avant = await page.evaluate(() => {
+          const ply = J.jeu.history().length;
+          coupHumain(J.jeu.moves({ verbose: true })[0]);
+          return ply;
+        });
+        await page.waitForFunction((p) => J.enCours && !J.botPense && J.jeu.history().length >= p + 2, avant, { timeout: 60000 });
+      }
+
+      await page.click('#jeu-reprendre');
+      const apresRepriseCoup = await page.evaluate(() => ({
+        plies: J.jeu.history().length,
+        tour: J.jeu.turn(),
+        camp: J.camp,
+        reprises: J.reprises,
+        fenPlateau: J.plateau.fen,
+        fenJeu: J.jeu.fen(),
+      }));
+      assert.strictEqual(apresRepriseCoup.plies, 2);
+      assert.strictEqual(apresRepriseCoup.tour, apresRepriseCoup.camp);
+      assert.strictEqual(apresRepriseCoup.reprises, 1);
+      assert.strictEqual(apresRepriseCoup.fenPlateau, apresRepriseCoup.fenJeu);
+
+      const fen1 = await page.evaluate(() => {
+        const c = new Chess();
+        c.move(J.jeu.history()[0]);
+        return c.fen();
+      });
+      await page.click('#jeu-coups [data-ply="1"]');
+      const enRevue = await page.evaluate(() => ({ vue: J.vue, fen: J.plateau.fen }));
+      assert.strictEqual(enRevue.vue, 1);
+      assert.strictEqual(enRevue.fen, fen1);
+      await page.keyboard.press('End');
+      const apresFin = await page.evaluate(() => ({ vue: J.vue, fen: J.plateau.fen, fenJeu: J.jeu.fen() }));
+      assert.strictEqual(apresFin.vue, null);
+      assert.strictEqual(apresFin.fen, apresFin.fenJeu);
+
+      const avantReload = await page.evaluate(() => ({
+        cle: localStorage.getItem('chaxmat.partieEnCours'),
+        plies: J.jeu.history().length,
+        camp: J.camp,
+      }));
+      assert.ok(avantReload.cle, 'la partie en cours est enregistrée dans localStorage');
+
+      await page.reload();
+      await page.waitForFunction(() => typeof S !== 'undefined' && document.querySelector('nav button[data-onglet="jouer"]'));
+      await page.click('nav button[data-onglet="jouer"]');
+      await page.waitForFunction(() => !document.getElementById('jouer-accueil').hidden);
+      assert.strictEqual(await page.isVisible('#jouer-reprise'), true, 'la carte de reprise est visible');
+      await page.click('#jouer-reprendre');
+      await page.waitForFunction(() => J.enCours && !document.getElementById('jouer-partie').hidden, null, { timeout: 30000 });
+      const apresReload = await page.evaluate(() => ({ plies: J.jeu.history().length, camp: J.camp }));
+      assert.strictEqual(apresReload.plies, avantReload.plies);
+      assert.strictEqual(apresReload.camp, avantReload.camp);
+
+      await page.click('#jeu-abandon');
+      await page.click('#jeu-abandon');
+      await page.waitForFunction(() => !J.enCours && document.getElementById('jeu-fin').textContent.length > 0, null, { timeout: 10000 });
+      assert.strictEqual(await page.evaluate(() => localStorage.getItem('chaxmat.partieEnCours')), null, 'la clé a disparu après abandon');
+      await page.evaluate(() => { J.fin = null; vueJouer(); });
+      await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 15000 });
+      assert.deepStrictEqual(suivi.erreurs, []);
+      assert.deepStrictEqual(suivi.csp, []);
+    } finally {
+      await page.evaluate(() => {
+        if (window.__origConfort) {
+          Bot.suitLivre = window.__origConfort.suitLivre;
+          Bot.tempsReflexion = window.__origConfort.tempsReflexion;
+          delete window.__origConfort;
+        }
+      });
+    }
+  });
+
   assert.deepStrictEqual(suivi.erreurs, [], 'aucune erreur JavaScript');
 });
