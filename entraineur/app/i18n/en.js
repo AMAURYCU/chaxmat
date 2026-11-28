@@ -1203,6 +1203,7 @@ I18N.ajouter('en', {
     "Variante · {0}": "Variation · {0}",
     "Fermer ✕": "Close ✕",
     "Aucun quiz : les quiz viennent des leçons.": "No quiz: quizzes come from the lessons.",
+    "<span class=\"mv good\">{0}</span> marche aussi. La leçon joue <span class=\"mv\">{1}</span> : on continue avec lui.": "<span class=\"mv good\">{0}</span> works too. The lesson plays <span class=\"mv\">{1}</span>: we carry on with it.",
     "{0} quiz": "{0} quizzes",
     "rien à revoir aujourd’hui": "nothing to review today",
     "{0} jamais fait(s)": "{0} never done",

@@ -728,6 +728,26 @@ function executerQuiz(q, o) {
     let joue = null;
     try { joue = new Chess(jeu.fen()).move({ from: de, to: vers, promotion: (mm && mm.promotion) || 'q' }); } catch (e) { /* coup illégal dans cette position : on garde la valeur par défaut */ }
     if (!joue) return;
+    /* Leçons de finales et de tactique : d'autres coups gardent parfois le
+       même résultat (vérifié aux tables ou à Stockfish et rangé dans
+       `q.acceptes[i]`). Ce n'est pas une faute : on le dit, puis on continue
+       avec le coup de la leçon, pour que la suite reste celle expliquée. */
+    const acceptes = q.acceptes && q.acceptes[i];
+    if (uci !== uciDeMove(a) && Array.isArray(acceptes) && acceptes.includes(uci)) {
+      enAttente = false; p.onCoup = null;
+      const avant0 = jeu.fen();
+      const m0 = jeu.move(q.coups[i]);
+      sans.push(m0.san); etats.push(faute ? 'ko' : 'ok'); majFil();
+      o.ecrire(tx('<span class="mv good">{0}</span> marche aussi. La leçon joue <span class="mv">{1}</span> : on continue avec lui.',
+        [fr(joue.san), libelle(avant0, m0.san)]), 'ok');
+      if (o.expliquer) o.expliquer(legendes[i] || '');
+      await p.animerVers(jeu.fen(), m0, orient);
+      if (t !== jeton) return;
+      marquerDernier(m0);
+      i++;
+      suite(t);
+      return;
+    }
     if (uci !== uciDeMove(a)) {
       fautes++; faute = true;
       p.svg.classList.add('secousse'); setTimeout(() => p.svg.classList.remove('secousse'), 340);

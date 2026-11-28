@@ -958,22 +958,35 @@ test('application', { timeout: 600000 }, async (t) => {
     assert.strictEqual(famillesQuiz.ouverture, true);
     assert.strictEqual(famillesQuiz.finale, true);
     assert.strictEqual(famillesQuiz.tactique, true);
-    assert.ok(famillesQuiz.cles.includes('mats-de-base:q-mat-d-1'));
-    assert.ok(famillesQuiz.cles.includes('tactiques:q-fourchette-1'));
+    assert.ok(famillesQuiz.cles.some((c) => c.startsWith('mats-de-base:')));
+    assert.ok(famillesQuiz.cles.some((c) => c.startsWith('tactiques:')));
 
-    /* Le quiz de la leçon de finale se joue jusqu'au bout et suiviQuiz le note */
+    /* Un quiz de la leçon de finale se joue jusqu'au bout et suiviQuiz le note.
+       Le contenu des leçons change : on prend le premier quiz de « Les mats de
+       base » et on joue ses coups, quels qu'ils soient. */
     const ligneQuizFin = page.locator('#quiz-ouv-liste .exo-item', { hasText: 'Les mats de base' });
     assert.strictEqual(await ligneQuizFin.isVisible(), true);
-    await ligneQuizFin.locator('button', { hasText: /^Tout \(/ }).click();
+    const infoQuiz = await page.evaluate(() => {
+      const q = tousLesQuiz().find((x) => x.lecon.id === 'mats-de-base');
+      const j = q.fen ? new Chess(q.fen) : new Chess();
+      for (const s0 of q.debut || []) j.move(s0);
+      const coups = [];
+      for (const s0 of q.coups) { const m = j.move(s0); if (m.color === q.camp) coups.push([m.from, m.to]); }
+      demarrerQuizOuv([q], q.lecon.titre);
+      return { cle: q.cle, coups };
+    });
     await page.waitForFunction(
       () => S.drill === 'quiz-ouv' && QO && QO.ctl && QO.ctl.enCours && !document.getElementById('ent-drill').hidden,
       null, { timeout: 10000 },
     );
     assert.strictEqual(await page.textContent('#drill-titre'), 'Quiz de finale — Les mats de base');
-    await page.click('#plateau [data-sq="g1"]');
-    await page.click('#plateau [data-sq="g7"]');
-    await page.waitForFunction(() => !!suiviQuiz('mats-de-base:q-mat-d-1'), null, { timeout: 10000 });
-    const noteQuiz = await page.evaluate(() => suiviQuiz('mats-de-base:q-mat-d-1'));
+    for (const [de, vers] of infoQuiz.coups) {
+      await page.waitForFunction(() => QO && QO.ctl && QO.ctl.enCours, null, { timeout: 10000 });
+      await page.click(`#plateau [data-sq="${de}"]`);
+      await page.click(`#plateau [data-sq="${vers}"]`);
+    }
+    await page.waitForFunction((cle) => !!suiviQuiz(cle), infoQuiz.cle, { timeout: 15000 });
+    const noteQuiz = await page.evaluate((cle) => suiviQuiz(cle), infoQuiz.cle);
     assert.strictEqual(noteQuiz.ok, 1);
     assert.strictEqual(noteQuiz.ko, 0);
     assert.strictEqual(noteQuiz.rate, false);
