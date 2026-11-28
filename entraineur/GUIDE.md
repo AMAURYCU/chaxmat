@@ -301,7 +301,12 @@ du bot s'il a déjà joué), et le bilan note le nombre de coups repris. Les bou
 revoir les positions déjà jouées, pendant la partie comme juste après la fin. À côté de
 chaque nom, les pendules affichent les pièces prises, leur valeur en points et l'écart de
 matériel sur l'échiquier. « Coup de la ligne » montre le coup du livre tant que tu es
-dedans ; « Abandonner » se confirme d'un second clic.
+dedans ; « Abandonner » se confirme d'un second clic. En fin de partie (hors thème
+d'ouverture), « Revanche » relance la même partie avec l'autre couleur.
+
+**Tes parties contre le bot.** La liste en bas de l'onglet résume ton bilan (victoires,
+nulles, défaites) par adversaire et n'affiche que les cinq dernières parties, avec un
+bouton pour déplier le reste.
 
 **Le bilan.** « Voir le bilan » ouvre le bilan habituel, avec en tête « Ce que tu
 voulais travailler » :

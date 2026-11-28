@@ -802,5 +802,116 @@ test('application', { timeout: 600000 }, async (t) => {
     }
   });
 
+  await t.test('liste des parties contre le bot et revanche', async () => {
+    await page.click('nav button[data-onglet="jouer"]');
+    await page.waitForFunction(() => !document.getElementById('jouer-accueil').hidden);
+    /* Fabrique 7 parties dans S.d.partiesBot comme enregistrerPartie le ferait */
+    const liste = await page.evaluate(() => {
+      S.d.partiesBot = {};
+      const baseFin = Math.round(Date.now() / 1000) - 700;
+      const specs = [
+        { perso: null, score: 1, resultat: '1-0', couleur: 'w', theme: null },
+        { perso: null, score: 1, resultat: '1-0', couleur: 'w', theme: null },
+        { perso: null, score: 0.5, resultat: '1/2-1/2', couleur: 'b', theme: null },
+        { perso: null, score: 0, resultat: '0-1', couleur: 'w', theme: { id: Bot.LIVRE[0].id, ligne: null } },
+        { perso: 'coriace', score: 1, resultat: '1-0', couleur: 'w', theme: null },
+        { perso: 'coriace', score: 0, resultat: '0-1', couleur: 'b', theme: null },
+        { perso: 'miroir', score: 0.5, resultat: '1/2-1/2', couleur: 'w', theme: null },
+      ];
+      specs.forEach((sp, i) => {
+        const id = 'bot:test' + i;
+        const brut = {
+          url: id, date: aujourdhui(), fin: baseFin + i * 60, couleur: sp.couleur,
+          score: sp.score, resultat: sp.resultat,
+          adversaire: (sp.perso === 'coriace' ? 'Bot coriace ' : sp.perso === 'miroir' ? 'Bot miroir ' : 'Bot ') + 450,
+          elo: null, eloAdv: 450, termination: 'abandon', base: 36000,
+          sans: 'e4 e5', clks: [35995, 35990],
+        };
+        const d = deplier(brut);
+        brut.coups = d.coups;
+        brut.stat = analyseStatique(brut);
+        const p = compacter(brut);
+        p.bot = { elo: 450, pendule: null, indices: 0, sortie: null, theme: sp.theme, rep: null, repNom: null };
+        if (sp.perso) p.bot.perso = sp.perso;
+        S.d.partiesBot[id] = p;
+      });
+      sauver();
+      rendreListeBot();
+      const z = document.getElementById('jouer-liste');
+      const items = [...z.querySelectorAll('.item')];
+      const btnsRejouer = items.map((it) => it.querySelectorAll('.ligne-ctrl button')[1].textContent);
+      return {
+        bilan: z.querySelector('.jouer-bilan') && z.querySelector('.jouer-bilan').textContent,
+        nb: items.length,
+        plus: document.getElementById('jouer-liste-plus') && document.getElementById('jouer-liste-plus').textContent,
+        btnsRejouer,
+      };
+    });
+    assert.strictEqual(liste.nb, 5);
+    assert.strictEqual(liste.plus, 'Voir les 2 autres');
+    assert.strictEqual(liste.bilan, 'Bot standard : 2 V 1 N 1 D · Bot coriace : 1 V 0 N 1 D · Bot miroir : 0 V 1 N 0 D');
+    assert.deepStrictEqual(liste.btnsRejouer, ['Rejouer', 'Rejouer', 'Rejouer', 'Rejouer ce thème', 'Rejouer']);
+
+    await page.click('#jouer-liste-plus');
+    const depliee = await page.evaluate(() => ({
+      nb: document.querySelectorAll('#jouer-liste .item').length,
+      plus: document.getElementById('jouer-liste-plus').textContent,
+    }));
+    assert.strictEqual(depliee.nb, 7);
+    assert.strictEqual(depliee.plus, 'Replier');
+    await page.click('#jouer-liste-plus');
+    assert.strictEqual(await page.evaluate(() => document.querySelectorAll('#jouer-liste .item').length), 5);
+
+    await page.evaluate(() => {
+      window.__origRevanche = { suitLivre: Bot.suitLivre, tempsReflexion: Bot.tempsReflexion };
+      Bot.suitLivre = () => 0;
+      Bot.tempsReflexion = () => 0;
+    });
+    try {
+      await page.fill('#jouer-texte', '');
+      await page.waitForTimeout(250);
+      await page.selectOption('#jouer-camp', 'w');
+      await page.selectOption('#jouer-adversaire', 'standard');
+      await page.selectOption('#jouer-pendule', '');
+      await page.click('#jouer-go');
+      await page.waitForFunction(() => J.enCours && !J.botPense && J.jeu.turn() === 'w', null, { timeout: 30000 });
+      const avant = await page.evaluate(() => {
+        const ply = J.jeu.history().length;
+        coupHumain(J.jeu.moves({ verbose: true })[0]);
+        return ply;
+      });
+      await page.waitForFunction((p) => J.enCours && !J.botPense && J.jeu.history().length >= p + 2, avant, { timeout: 60000 });
+      await page.click('#jeu-abandon');
+      await page.click('#jeu-abandon');
+      await page.waitForFunction(() => !J.enCours && document.getElementById('jeu-revanche'), null, { timeout: 10000 });
+      const eloAvant = await page.evaluate(() => J.elo);
+      await page.click('#jeu-revanche');
+      await page.waitForFunction(() => J.enCours && J.camp === 'b', null, { timeout: 30000 });
+      const apresRevanche = await page.evaluate(() => ({ camp: J.camp, elo: J.elo, libre: J.libre }));
+      assert.strictEqual(apresRevanche.camp, 'b');
+      assert.strictEqual(apresRevanche.elo, eloAvant);
+      assert.strictEqual(apresRevanche.libre, true);
+      await page.evaluate(() => {
+        J.enCours = false; J.botPense = false; J.jeton++;
+        clearInterval(J.minuteur);
+        if (J.moteur) J.moteur.arreter();
+        effacerPartieEnCours();
+        J.fin = null;
+        vueJouer();
+      });
+      await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 15000 });
+      assert.deepStrictEqual(suivi.erreurs, []);
+      assert.deepStrictEqual(suivi.csp, []);
+    } finally {
+      await page.evaluate(() => {
+        if (window.__origRevanche) {
+          Bot.suitLivre = window.__origRevanche.suitLivre;
+          Bot.tempsReflexion = window.__origRevanche.tempsReflexion;
+          delete window.__origRevanche;
+        }
+      });
+    }
+  });
+
   assert.deepStrictEqual(suivi.erreurs, [], 'aucune erreur JavaScript');
 });

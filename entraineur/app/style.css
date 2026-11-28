@@ -915,6 +915,7 @@ button.lien{background:none;border:none;color:var(--accent-2);text-decoration:un
 .bil-theme p{font-size:14.5px;line-height:1.55}
 .bil-theme .mv{margin-left:4px}
 .bil-theme .bil-sous-theme{margin:14px 0 4px;font-size:15px}
+.jouer-bilan{margin:0 0 12px;font-size:13px;color:var(--ink-2);font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
 #jouer-niveaux:empty{display:none}
 .perso-mesures{max-width:640px;margin:0 0 4px}
 .perso-mesures th,.perso-mesures td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}

@@ -468,11 +468,48 @@ function textePendule(pd) {
   if (!pd) return tx('sans pendule');
   return pd.inc ? tx('{0} min + {1} s', [pd.base / 60, pd.inc]) : tx('{0} min', [pd.base / 60]);
 }
+const NB_LISTE_BOT = 5;
+let _listeBotDepliee = false;
+const ORDRE_ADV_BOT = ['standard', 'perso', 'coriace', 'miroir'];
+/* Partie sans thème (ni ouverture, ni répertoire, ni tactique, ni finale) :
+   le bouton dit « Rejouer » plutôt que « Rejouer ce thème ». */
+function estPartieLibre(p) {
+  const b = (p && p.bot) || {};
+  return !b.theme && !b.rep && !(b.motifs && b.motifs.length) && !b.finales;
+}
+function typeAdversaireBot(p) {
+  const x = p && p.bot && p.bot.perso;
+  if (x === 'coriace' || x === 'miroir') return x;
+  return x && x !== 'standard' ? 'perso' : 'standard';
+}
+/* Une clé complète par adversaire pour garder un ordre des mots et une
+   ponctuation naturels en anglais (et éviter toute collision dans en.js). */
+function texteBilanBot(type, c) {
+  const v = [c.v, c.n, c.d];
+  if (type === 'coriace') return tx('Bot coriace : {0} V {1} N {2} D', v);
+  if (type === 'miroir') return tx('Bot miroir : {0} V {1} N {2} D', v);
+  if (type === 'perso') return tx('Bot personnalisé : {0} V {1} N {2} D', v);
+  return tx('Bot standard : {0} V {1} N {2} D', v);
+}
+function bilanListeBot(l) {
+  const par = {};
+  for (const p of l) {
+    const k = typeAdversaireBot(p);
+    if (!par[k]) par[k] = { v: 0, n: 0, d: 0 };
+    if (p.score === 1) par[k].v++;
+    else if (p.score === .5) par[k].n++;
+    else par[k].d++;
+  }
+  return ORDRE_ADV_BOT.filter(k => par[k]).map(k => texteBilanBot(k, par[k])).join(' · ');
+}
 function rendreListeBot() {
   const z = $('#jouer-liste'); z.innerHTML = '';
   const l = Object.values(partiesBot()).sort((a, b) => (b.fin || 0) - (a.fin || 0));
-  if (!l.length) { z.append(el('div', { class: 'vide' }, tx('Aucune partie contre le bot pour l’instant.'))); return; }
-  for (const p of l) {
+  if (!l.length) { _listeBotDepliee = false; z.append(el('div', { class: 'vide' }, tx('Aucune partie contre le bot pour l’instant.'))); return; }
+  z.append(el('p', { class: 'jouer-bilan' }, bilanListeBot(l)));
+  if (l.length <= NB_LISTE_BOT) _listeBotDepliee = false;
+  const visibles = _listeBotDepliee ? l : l.slice(0, NB_LISTE_BOT);
+  for (const p of visibles) {
     const r = p.score === 1 ? ['grn', tx('gagnée')] : (p.score === .5 ? ['', tx('nulle')] : ['red', tx('perdue')]);
     const d = new Date(p.fin * 1000);
     const sup = el('button', { class: 'b g', onclick: (e) => {
@@ -492,8 +529,14 @@ function rendreListeBot() {
         + (p.moteur ? tx(' · {0} cp de perte moyenne · {1} gaffe(s)', [p.moteur.cpl, gaffesRetenues(p).length]) : '')),
       el('div', { class: 'ligne-ctrl', style: 'margin:8px 0 0' },
         el('button', { class: 'b', onclick: () => ouvrirBilan(p, () => onglet('jouer')) }, tx('Bilan de la partie')),
-        el('button', { class: 'b g', onclick: () => rejouerTheme(p) }, tx('Rejouer ce thème')),
+        el('button', { class: 'b g', onclick: () => rejouerTheme(p) }, estPartieLibre(p) ? tx('Rejouer') : tx('Rejouer ce thème')),
         sup)));
+  }
+  const reste = l.length - NB_LISTE_BOT;
+  if (reste > 0) {
+    z.append(el('div', { class: 'ligne-ctrl', style: 'margin:4px 0 0' },
+      el('button', { class: 'b g', id: 'jouer-liste-plus', onclick: () => { _listeBotDepliee = !_listeBotDepliee; rendreListeBot(); } },
+        _listeBotDepliee ? tx('Replier') : tx('Voir les {0} autres', [reste]))));
   }
 }
 
@@ -640,6 +683,16 @@ function rejouerTheme(p) {
   if (!J.eloManuel) majEloAuto();
   const pd = clePendule(b.pendule);
   lancerPartie({ demande, camp: p.couleur, pendule: pd, elo: J.elo, adversaire: b.perso || 'standard' });
+}
+/* Revanche : même thème, pendule, adversaire et Elo que la partie finie,
+   mais en changeant de couleur. */
+function revanche(p) {
+  const b = p.bot || {};
+  const camp = p.couleur === 'w' ? 'b' : 'w';
+  const demande = demandeDepuisInfos(b, camp);
+  onglet('jouer');
+  const pd = clePendule(b.pendule);
+  lancerPartie({ demande, camp, pendule: pd, elo: b.elo || p.eloAdv || J.elo, adversaire: b.perso || 'standard' });
 }
 
 /* ------------------------------------------------------------- les coups */
@@ -1178,12 +1231,16 @@ function terminer({ gagnant, raison }) {
     cinquante: tx('par la règle des 50 coups.'),
   }[raison] || '';
   if (typeof Son !== 'undefined') Son.jouer(score === 1 ? 'mat' : 'fini');
+  const libre = estPartieLibre(p);
+  /* Dans un thème d'ouverture, la couleur est imposée : pas de revanche. */
+  const aOuverture = !!(p.bot && (p.bot.theme || p.bot.rep));
   const z = $('#jeu-fin'); z.innerHTML = '';
   z.append(el('div', { class: 'msg ' + (score === 1 ? 'ok' : score === 0 ? 'ko' : 'info') },
     el('strong', {}, titre), ' — ', comment),
   el('div', { class: 'ligne-ctrl', style: 'margin-top:10px' },
     el('button', { class: 'b', onclick: () => { J.fin = null; J.vue = null; J.vueNouveau = false; ouvrirBilan(p, () => onglet('jouer')); } }, tx('Voir le bilan')),
-    el('button', { class: 'b g', onclick: () => { J.fin = null; J.vue = null; J.vueNouveau = false; rejouerTheme(p); } }, J.libre ? tx('Rejouer') : tx('Rejouer ce thème')),
+    el('button', { class: 'b g', onclick: () => { J.fin = null; J.vue = null; J.vueNouveau = false; rejouerTheme(p); } }, libre ? tx('Rejouer') : tx('Rejouer ce thème')),
+    !aOuverture ? el('button', { class: 'b g', id: 'jeu-revanche', onclick: () => { J.fin = null; J.vue = null; J.vueNouveau = false; revanche(p); } }, tx('Revanche')) : null,
     el('button', { class: 'b g', onclick: () => { J.fin = null; J.vue = null; J.vueNouveau = false; vueJouer(); } }, tx('Retour'))));
 }
 function enregistrerPartie(score, resultat, raison) {
@@ -1238,18 +1295,18 @@ function bilanTheme(B) {
   const entree = info.theme && Bot.LIVRE.find(e => e.id === info.theme.id);
   const rep = info.rep ? repDe(info.rep) : null;
   const tactique = !!(info.motifs && info.motifs.length), finale = !!info.finales;
-  if (!entree && !rep && !tactique && !finale) {
+  const libre = !entree && !rep && !tactique && !finale;
+  if (libre) {
     z.append(el('p', { style: 'margin:0' }, tx('Partie libre, sans thème : le bilan ci-dessous porte sur toute la partie.')));
-    if (info.reprises) z.append(el('p', { class: 'sous', style: 'margin:6px 0 0' }, tx('Tu as repris {0} coup(s).', [info.reprises])));
-    return z;
+  } else {
+    if (entree || rep) bilanOuverture(B, z, entree, rep);
+    if (tactique) bilanTactique(B, z);
+    if (finale) bilanFinale(B, z);
   }
-  if (entree || rep) bilanOuverture(B, z, entree, rep);
-  if (tactique) bilanTactique(B, z);
-  if (finale) bilanFinale(B, z);
   if (info.reprises) z.append(el('p', { class: 'sous', style: 'margin:8px 0 0' }, tx('Tu as repris {0} coup(s).', [info.reprises])));
   const lecon = entree && entree.rep && typeof lecons === 'function' ? lecons().find(l => l.rep === entree.rep) : null;
   ajouterA(z, el('div', { class: 'ligne-ctrl', style: 'margin:12px 0 0' },
-    el('button', { class: 'b', onclick: () => rejouerTheme(p) }, tx('Rejouer ce thème')),
+    el('button', { class: 'b', onclick: () => rejouerTheme(p) }, libre ? tx('Rejouer') : tx('Rejouer ce thème')),
     lecon ? el('button', { class: 'b g', onclick: () => ouvrirLecon(lecon.id) }, tx('La leçon : {0}', [lecon.titre])) : null,
     rep ? el('button', { class: 'b g', onclick: () => ouvrirRepEditeur(rep.id) }, tx('Ton répertoire dans l’éditeur')) : null));
   return z;
