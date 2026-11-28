@@ -1065,5 +1065,62 @@ test('application', { timeout: 600000 }, async (t) => {
     assert.deepStrictEqual(suivi.csp, []);
   });
 
+  await t.test('mats et finales sans réseau', async () => {
+    const externes = [];
+    const bloquer = (route) => {
+      const u = route.request().url();
+      if (!u.startsWith(s.url) && !u.startsWith('data:') && !u.startsWith('blob:')) {
+        externes.push(u);
+        return route.abort();
+      }
+      return route.continue();
+    };
+    await page.route('**/*', bloquer);
+    try {
+      await page.click('nav button[data-onglet="entrainement"]');
+      await page.waitForFunction(() => !document.getElementById('ent-accueil').hidden);
+      const t0 = Date.now();
+      await page.click('#finales-themes .fin-theme[data-theme="mat-d"] button.fin-theme-btn');
+      await page.waitForFunction(
+        () => !document.getElementById('fin-seance').hidden
+          && document.getElementById('fin-etat').textContent.includes('À toi de jouer.')
+          && FIN.enCours && !FIN.pense,
+        null, { timeout: 5000 },
+      );
+      assert.ok(Date.now() - t0 < 5000, 'position affichée en moins de 5 s');
+
+      const uci = await page.evaluate(async () => {
+        const mvs = FIN.jeu.moves({ verbose: true });
+        const a = FIN.analyse ? await FIN.analyse : null;
+        const m = (a && a.uci && mvs.find((x) => x.from + x.to + (x.promotion || '') === a.uci)) || mvs[0];
+        const u = m.from + m.to + (m.promotion || '');
+        jouerFinale(u);
+        return u;
+      });
+      assert.ok(uci, 'un coup légal a été joué');
+      await page.waitForFunction(
+        () => !FIN.pense && FIN.jeu && (FIN.jeu.history().length === 2 || !FIN.enCours),
+        null, { timeout: 30000 },
+      );
+      const apres = await page.evaluate(() => ({
+        coups: FIN.jeu.history().length,
+        fini: !FIN.enCours || FIN.jeu.isGameOver(),
+      }));
+      assert.ok(apres.coups === 2 || apres.fini, JSON.stringify(apres));
+      assert.deepStrictEqual(externes, [], 'aucune requête externe : ' + externes.join(', '));
+      assert.deepStrictEqual(suivi.erreurs, []);
+      assert.deepStrictEqual(suivi.csp, []);
+    } finally {
+      await page.evaluate(() => {
+        abandonF();
+        FIN.jeton++;
+        if (FIN.moteur && FIN.moteur.vivant()) FIN.moteur.arreter();
+        vueEntrainement();
+      });
+      await page.unroute('**/*', bloquer);
+      await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 15000 });
+    }
+  });
+
   assert.deepStrictEqual(suivi.erreurs, [], 'aucune erreur JavaScript');
 });

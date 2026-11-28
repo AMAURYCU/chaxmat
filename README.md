@@ -44,9 +44,10 @@ Everything runs on your computer: no account, no remote server, no ads.
   imports keep it up to date.
 - **Checkmates and endgames**: 35 themes (basic mates, king and pawn, the square,
   Lucena, Philidor, queen against pawn, queen against rook, and advanced endings up to
-  7 pieces…), each a non-trivial random position to win or to hold against perfect
-  play from the Lichess tablebases, or against Stockfish alone when offline. A move
-  that throws away the win or the draw is flagged at once, with a level per theme.
+  7 pieces…), drawn from a built-in library of known positions randomly varied while
+  keeping the theme's idea and result, to win or to hold against Stockfish at full
+  strength, completely offline. A move that throws away the win or the draw is flagged
+  at once, with a level per theme.
 - **Progress** day by day, filtered by time control (blitz, rapid…) and by site, with one
   Elo curve per time control and site.
 - **Today's session**: about fifteen exercises picked from your opening mistakes and your

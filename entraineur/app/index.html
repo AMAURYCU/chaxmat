@@ -9,7 +9,7 @@
      texte ; cette politique est le filet si un nouvel affichage l'oubliait.
      « file: » : pour le mode simplifié (index.html ouvert directement), où
      certains navigateurs ne comptent pas les fichiers voisins comme 'self'. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://api.chess.com https://lichess.org https://explorer.lichess.org https://tablebase.lichess.ovh https://api.github.com; img-src 'self' data:; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://api.chess.com https://lichess.org https://explorer.lichess.org https://api.github.com; img-src 'self' data:; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'">
 <title>Chaxmat</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -267,11 +267,12 @@
           <h3>5 · Mats et finales</h3>
           <span class="tag" id="cpt-finales">0</span>
         </div>
-        <p class="sous">Des positions tirées au hasard, à gagner ou à annuler. L'adversaire joue parfaitement :
-          il suit les tables de finales de Lichess (exactes jusqu'à 7 pièces), et Stockfish départage ses coups
-          quand la position est nulle ; sans connexion, c'est Stockfish à pleine force. Si ton coup laisse filer
-          le gain ou la nulle, tu le sais tout de suite. Chaque thème a son niveau, de 1 à 3 : il monte d'un quart
-          quand tu réussis sans faute ni indice, et les positions deviennent plus longues ou plus étroites.</p>
+        <p class="sous">Des positions connues, vérifiées aux tables de finales, puis déformées au hasard
+          (symétries, une ou deux pièces déplacées d'une case en gardant l'idée du thème et le résultat, vérifié
+          par Stockfish), à gagner ou à annuler. L'adversaire est Stockfish à pleine force, sans connexion. Si ton
+          coup laisse filer le gain ou la nulle, tu le sais tout de suite. Chaque thème a son niveau, de 1 à 3 : il
+          monte d'un quart quand tu réussis sans faute ni indice, et les positions deviennent plus longues ou plus
+          étroites.</p>
         <div id="finales-themes"></div>
       </section>
 
@@ -549,6 +550,7 @@
 <script src="bot.js"></script>
 <script src="jouer.js"></script>
 <script src="botperso.js"></script>
+<script src="finales-positions.js"></script>
 <script src="finales.js"></script>
 <dialog id="dlg-sync" class="dlg-sync" aria-labelledby="sync-titre">
   <form method="dialog" class="sync-form">

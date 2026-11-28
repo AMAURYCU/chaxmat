@@ -1,25 +1,23 @@
 /* ==========================================================================
    Entraînement : mats et finales.
 
-   Chaque thème (roi et tour contre roi, Lucena, dame contre pion…) tire une
-   position au hasard, avec des règles qui la gardent instructive : les
-   pièces sont posées dans les zones où le thème a du sens, puis la position
-   n'est gardée que si elle a le bon résultat (gagnée quand il faut gagner,
-   nulle quand il faut annuler) et qu'on peut s'y tromper.
+   Chaque thème (roi et tour contre roi, Lucena, Philidor, dame contre pion…)
+   part d'une bibliothèque de positions connues (finales-positions.js),
+   vérifiées aux tables de finales et rangées par niveau, dans le repère du
+   thème. Deux fois sur trois, la position est déformée (une ou deux pièces
+   déplacées d'une case en préservant les propriétés du thème, sans prise
+   gratuite, et confirmée par un coup d'œil de Stockfish), puis une symétrie
+   au hasard (et l'échange des couleurs une fois sur deux) est appliquée pour
+   l'affichage.
 
-   La vérité vient des tables de finales de Lichess (Syzygy, exactes jusqu'à
-   7 pièces, gratuites, sans compte) : le résultat de la position, la
-   distance au mat, et le résultat de chaque coup. Sans connexion, Stockfish
-   les remplace (moins sûr dans les finales).
+   Aucun appel réseau : Stockfish joue l'adversaire à pleine force et juge
+   tes coups. Comme il n'est pas exact comme des tables, la règle de la faute
+   est prudente : un coup n'est reproché que si une vérification en profondeur
+   confirme qu'il perd l'objectif alors que le meilleur coup le tenait.
 
-   L'adversaire joue parfaitement : parmi les coups qui gardent son meilleur
-   résultat, il gagne au plus vite, ou résiste le plus longtemps ; quand la
-   position est nulle, Stockfish départage les coups qui la gardent nulle
-   pour te poser le plus de problèmes. Sans les tables : Stockfish à pleine
-   force.
-
-   Le cœur (thèmes, tirage, verdicts) est dans `Finales` et ne touche pas
-   au DOM ; la séance (plateau, coups, bilan) vient ensuite.
+   Le cœur (thèmes, déformations, tirage, décision de faute) est dans
+   `Finales` et ne touche pas au DOM ; la séance (plateau, coups, bilan)
+   vient ensuite.
    Données : S.d.finales[thème] = { niveau, essais, reussites, parfaites, … }.
    ========================================================================== */
 'use strict';
@@ -34,6 +32,33 @@
   const bord = (s) => Math.min(fi(s), 7 - fi(s), ra(s), 7 - ra(s));
   /* un pion entre deux rangées (0 = 1re rangée), sur certaines colonnes */
   const pion = (r0, r1, cols) => (s) => ra(s) >= r0 && ra(s) <= r1 && (!cols || cols.includes(fi(s)));
+  const DIRS = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+
+  function grilleEnFen(g) {
+    return g.map(l => {
+      let t = '', v = 0;
+      for (const c of l) { if (!c) v++; else { if (v) t += v; v = 0; t += c; } }
+      return t + (v || '');
+    }).join('/');
+  }
+  function piecesDe(fen) {
+    const res = {}, rangs = fen.split(' ')[0].split('/');
+    if (rangs.length !== 8) return null;
+    for (let i = 0; i < 8; i++) {
+      let f = 0;
+      for (const ch of rangs[i]) {
+        if (ch >= '1' && ch <= '8') f += +ch;
+        else {
+          if (f >= 8) return null;
+          const s = sq(f, 7 - i);
+          (res[ch] = res[ch] || []).push(s);
+          f++;
+        }
+      }
+      if (f !== 8) return null;
+    }
+    return res;
+  }
 
   /* Pose les pièces une à une, chacune sur une case libre qui respecte sa
      condition (qui peut dépendre des pièces déjà posées). Les noms : la
@@ -55,12 +80,7 @@
   function fenDe(P, tour) {
     const g = Array.from({ length: 8 }, () => Array(8).fill(''));
     for (const [nom, s] of Object.entries(P)) g[7 - ra(s)][fi(s)] = nom[0];
-    const rangs = g.map(l => {
-      let t = '', v = 0;
-      for (const c of l) { if (!c) v++; else { if (v) t += v; v = 0; t += c; } }
-      return t + (v || '');
-    });
-    return rangs.join('/') + ' ' + tour + ' - - 0 1';
+    return grilleEnFen(g) + ' ' + tour + ' - - 0 1';
   }
   /* Symétries : couleurs échangées (l'échiquier se retourne), ou colonnes
      inversées (a ↔ h). Elles ne changent rien au résultat. */
@@ -71,6 +91,30 @@
     if (cotes) rangs = rangs.map(r => r.replace(/\d/g, d => '1'.repeat(+d)).split('').reverse().join('').replace(/1+/g, m => String(m.length)));
     p[0] = rangs.join('/');
     if (couleurs) p[1] = p[1] === 'w' ? 'b' : 'w';
+    return p.join(' ');
+  }
+  /* Huit symétries de l'échiquier sur le placement seul (trait inchangé) :
+     bit 0 = a ↔ h, bit 1 = 1 ↔ 8 sans changer les couleurs, bit 2 =
+     transposition par la grande diagonale a1-h8. Les bits 1 et 2 ne gardent
+     le résultat que sans pion (et il n'y a jamais de roque). */
+  function symetrie(fen, k) {
+    const p = fen.split(' '), rangs = p[0].split('/');
+    const g = Array.from({ length: 8 }, () => Array(8).fill(''));
+    for (let i = 0; i < 8; i++) {
+      let f = 0;
+      for (const ch of rangs[i]) {
+        if (ch >= '1' && ch <= '8') f += +ch;
+        else {
+          let nf = f, nr = 7 - i;
+          if (k & 1) nf = 7 - nf;
+          if (k & 2) nr = 7 - nr;
+          if (k & 4) { const t = nf; nf = nr; nr = t; }
+          g[7 - nr][nf] = ch;
+          f++;
+        }
+      }
+    }
+    p[0] = grilleEnFen(g);
     return p.join(' ');
   }
   /* Une position jouable : pas de pion sur la 1re ou la 8e rangée, le camp
@@ -214,90 +258,36 @@
   ];
   const GROUPES = [['mats', 'Mats de base'], ['pions', 'Finales de pions'], ['tours', 'Finales de tours'], ['autres', 'Autres finales'], ['avancees', 'Finales avancées']];
 
-  /* ------------------------------------------------------------ les verdicts
+  /* ------------------------------------------------------------ les classes
      v : le résultat pour le camp qui a le trait — 2 gagné, 0 nul, −2 perdu ;
      1 et −1 : gagné ou perdu, mais la règle des 50 coups l'annule ; null :
-     inconnu. coups : le même verdict pour chaque coup, du point de vue de
-     celui qui le joue, avec la distance au mat (dtm, en demi-coups) ou à la
-     conversion (dtz) quand les tables les donnent. */
+     inconnu. CAT et nbPieces servent aussi à l'outil qui bâtit la
+     bibliothèque. */
   const CAT = { win: 2, 'syzygy-win': 2, 'maybe-win': 2, 'cursed-win': 1, draw: 0, 'blessed-loss': -1, 'maybe-loss': -2, 'syzygy-loss': -2, loss: -2 };
   const nbPieces = (fen) => (fen.split(' ')[0].match(/[a-zA-Z]/g) || []).length;
-  const Tables = {
-    url: 'https://tablebase.lichess.ovh/standard?fen=',
-    cache: new Map(), panneJusqua: 0, dernier: 0, requetes: 0, file: Promise.resolve(), espacement: 200,
-    /* Une requête à la fois, au plus cinq par seconde ; après un refus pour
-       excès (429), plus rien pendant une minute : Stockfish prend le relais. */
-    sonder(fen) {
-      const p = this.file.then(() => this._sonder(fen));
-      this.file = p.catch(() => null);
-      return p;
-    },
-    enPanne() { return Date.now() < this.panneJusqua; },
-    /* joignables ? (le téléphone dit s'il est hors ligne, sans attendre) */
-    disponible() {
-      return !(typeof navigator !== 'undefined' && navigator.onLine === false) && !this.enPanne();
-    },
-    async _sonder(fen) {
-      if (nbPieces(fen) > 7) return null;
-      const cle = fen.split(' ').slice(0, 4).join(' ');
-      if (this.cache.has(cle)) return this.cache.get(cle);
-      if (!this.disponible()) return null;
-      const attente = this.dernier + this.espacement - Date.now();
-      if (attente > 0) await new Promise(r => setTimeout(r, attente));
-      this.dernier = Date.now(); this.requetes++;
-      try {
-        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const minuteur = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
-        const r = await fetch(this.url + encodeURIComponent(cle.replace(/ /g, '_') + '_0_1'), ctl ? { signal: ctl.signal } : {});
-        if (minuteur) clearTimeout(minuteur);
-        if (r.status === 429) { this.panneJusqua = Date.now() + 60000; return null; }
-        if (!r.ok) { if (r.status >= 500) this.panneJusqua = Date.now() + 30000; return null; }
-        const j = await r.json();
-        const v = {
-          source: 'tables', v: CAT[j.category] === undefined ? null : CAT[j.category], dtm: j.dtm, dtz: j.dtz,
-          coups: (j.moves || []).map(m => ({ uci: m.uci, san: m.san, v: CAT[m.category] === undefined ? null : -CAT[m.category], dtm: m.dtm, dtz: m.dtz })),
-        };
-        this.cache.set(cle, v);
-        return v;
-      } catch (e) {
-        this.panneJusqua = Date.now() + 30000;
-        return null;
-      }
-    },
-  };
-  /* Stockfish à la place des tables (hors ligne) : un score par coup,
-     traduit en gagné (1,5 point ou plus, ou un mat), nul (1 point au plus),
-     perdu, ou inconnu entre les deux. Réglé sur 48 positions dont les tables
-     donnent la vérité : avec le Stockfish de l'appli, les nulles restent
-     sous 1 point (le fou de la mauvaise couleur à −0,94), les gains au-dessus
-     de 1,7 (fou et cavalier) ; un coup inconnu n'est jamais reproché. Ses
-     limites : il voit gagnants des coups que les tables jugent nuls dans
-     Lucena, et ne donne pas la distance au mat. */
+  /* Un score Stockfish, traduit en gagné (1,5 point ou plus, ou un mat), nul
+     (1 point au plus), perdu, ou inconnu entre les deux. Réglé sur 48
+     positions vérifiées aux tables : avec le Stockfish de l'appli, les nulles
+     restent sous 1 point (le fou de la mauvaise couleur à −0,94), les gains
+     au-dessus de 1,7 (fou et cavalier) ; un coup inconnu n'est jamais
+     reproché. */
   const classeCp = (cp) => (cp > 9000 || cp >= 150 ? 2 : cp < -9000 || cp <= -150 ? -2 : Math.abs(cp) <= 100 ? 0 : null);
-  async function verdictStockfish(moteur, fen, noeuds) {
-    const j = new (Ch())(fen), n = j.moves().length;
-    if (!n || !moteur) return null;
-    const lignes = await moteur.multi(fen, noeuds || 300000, Math.min(40, n));
-    const coups = lignes.map(l => {
-      let san = l.uci;
-      try { san = new (Ch())(fen).move({ from: l.uci.slice(0, 2), to: l.uci.slice(2, 4), promotion: l.uci[4] || 'q' }).san; } catch (e) { /* coup illégal dans cette position : on garde la valeur par défaut */ }
-      const dtm = l.cp > 9000 ? 2 * (10000 - l.cp) - 1 : l.cp < -9000 ? -2 * (10000 + l.cp) : null;
-      return { uci: l.uci, san, v: classeCp(l.cp), cp: l.cp, dtm, dtz: null };
-    });
-    const vs = coups.map(c => c.v).filter(v => v !== null);
-    return { source: 'stockfish', v: vs.length ? Math.max(...vs) : null, dtm: coups[0] ? coups[0].dtm : null, dtz: null, coups };
-  }
-  async function verdict(fen, moteur) {
-    return (await Tables.sonder(fen)) || (moteur ? verdictStockfish(moteur, fen) : null);
-  }
-  /* Un coup d'œil rapide (une ligne, 80 000 nœuds) : il écarte, hors ligne,
-     les positions qui n'ont pas le bon résultat avant l'analyse complète. */
-  async function apercuStockfish(moteur, fen) {
-    const l = await moteur.multi(fen, 80000, 1);
+  /* Un coup d'œil rapide (une ligne) pour vérifier qu'une position déformée
+     garde le bon résultat. */
+  async function apercuStockfish(moteur, fen, noeuds) {
+    const l = await moteur.multi(fen, noeuds || 80000, 1);
     return l[0] ? classeCp(l[0].cp) : null;
   }
   /* un coup garde-t-il l'objectif ? */
   const garde = (obj, v) => v !== null && v !== undefined && (obj === 'gagner' ? v === 2 : v >= 0);
+  /* Décision prudente de faute : rapide = classe de ton résultat au coup
+     d'œil, profond = en profondeur, meilleur = celle du meilleur coup à
+     profondeur égale (undefined quand l'étape n'a pas eu lieu). */
+  function faute(obj, rapide, profond, meilleur) {
+    if (rapide === null || rapide === undefined || garde(obj, rapide)) return false;
+    if (profond === null || profond === undefined || garde(obj, profond)) return false;
+    return garde(obj, meilleur);
+  }
 
   /* ------------------------------------------------------------ le tirage */
   function classeDtm(th, dtm) {
@@ -322,11 +312,178 @@
     return false;
   }
   const finDe = (th, obj) => (th.fin === 'mat' ? 'mat' : obj === 'annuler' ? 'tenir' : th.finGain || th.fin);
-  /* Tire une position du thème au niveau voulu (1 à 3). `opts` : { verdict
-     (fen → verdict), alea, requetes (verdicts demandés au plus, 10 par
-     défaut : les tables limitent le débit), apercu (fen → résultat rapide,
-     ou undefined quand les tables répondent), apercus (combien au plus) }.
-     Renvoie { fen, joueur, obj, fin, tenir, v, classe, essais } ou null. */
+
+  /* Retrouve les noms du thème (K, R, R2, P, P2, k, p…) sur la position :
+     vérifie le compte exact par lettre de pièce et les conditions de la liste
+     du thème dans l'ordre, chaque condition ne voyant que les noms déjà
+     attribués. Renvoie l'objet P (nom → case) ou null. */
+  function nommer(th, fen, n) {
+    const liste = typeof th.liste === 'function' ? th.liste(n == null ? 1 : n) : th.liste;
+    const parLettre = piecesDe(fen);
+    if (!liste || !parLettre) return null;
+    const compte = {};
+    for (const [nom] of liste) compte[nom[0]] = (compte[nom[0]] || 0) + 1;
+    const clesL = Object.keys(compte);
+    if (Object.keys(parLettre).length !== clesL.length) return null;
+    for (const c of clesL) if (!parLettre[c] || parLettre[c].length !== compte[c]) return null;
+    const P = {}, pris = new Set();
+    function chercher(i) {
+      if (i === liste.length) return true;
+      const [nom, cond] = liste[i];
+      for (const s of parLettre[nom[0]]) {
+        if (pris.has(s)) continue;
+        if (cond && !cond(s, P)) continue;
+        P[nom] = s; pris.add(s);
+        if (chercher(i + 1)) return true;
+        delete P[nom]; pris.delete(s);
+      }
+      return false;
+    }
+    return chercher(0) ? P : null;
+  }
+  function niveauListe(th, fen, niveau) {
+    const c = Number(niveau);
+    const essais = c === 1 || c === 2 || c === 3 ? [c] : [];
+    for (const k of [1, 2, 3]) if (!essais.includes(k)) essais.push(k);
+    for (const n of essais) if (nommer(th, fen, n)) return n;
+    return null;
+  }
+  /* Liste (mélangée par `alea`, au plus 40) des positions voisines de `fen`
+     dans le repère du thème : une ou deux pièces déplacées chacune d'une case
+     vers une case libre (un pion restant sur les rangées 2 à 7), gardées
+     seulement si `nommer` réussit au niveau `n`, que la position est légale,
+     sans prise gratuite hors mats, sans prise ni échec de plus que `fen`
+     pour l'un ou l'autre camp, et différente de `fen`. */
+  function deformer(th, fen, n, alea) {
+    alea = alea || Math.random;
+    const niv = n == null ? niveauListe(th, fen) : n;
+    if (niv === null) return [];
+    const p = fen.split(' '), rangs = p[0].split('/'), tour = p[1] || 'w';
+    if (rangs.length !== 8) return [];
+    const pieces = [], occ = new Set();
+    for (let i = 0; i < 8; i++) {
+      let f = 0;
+      for (const ch of rangs[i]) {
+        if (ch >= '1' && ch <= '8') f += +ch;
+        else { const r = 7 - i; pieces.push({ ch, f, r }); occ.add(f + ',' + r); f++; }
+      }
+    }
+    const pas = pieces.map(({ ch, f, r }) => {
+      const estPion = ch === 'p' || ch === 'P', out = [];
+      for (const [df, dr] of DIRS) {
+        const nf = f + df, nr = r + dr;
+        if (nf < 0 || nf > 7 || nr < 0 || nr > 7) continue;
+        if (estPion && (nr < 1 || nr > 6)) continue;
+        if (occ.has(nf + ',' + nr)) continue;
+        out.push([nf, nr]);
+      }
+      return out;
+    });
+    const cands = [];
+    for (let i = 0; i < pieces.length; i++) {
+      for (const [nf, nr] of pas[i]) cands.push([i, nf, nr, -1, 0, 0]);
+      for (let j = i + 1; j < pieces.length; j++) {
+        for (const [nf1, nr1] of pas[i]) {
+          for (const [nf2, nr2] of pas[j]) {
+            if (nf1 === nf2 && nr1 === nr2) continue;
+            cands.push([i, nf1, nr1, j, nf2, nr2]);
+          }
+        }
+      }
+    }
+    for (let i = cands.length - 1; i > 0; i--) {
+      const j = Math.floor(alea() * (i + 1));
+      const t = cands[i]; cands[i] = cands[j]; cands[j] = t;
+    }
+    const base = p[0] + ' ' + tour + ' - - 0 1';
+    /* Une déformation ne crée ni prise ni échec : sinon la position se
+       résout d'un coup (la tour posée à côté de la tour adverse, échangée
+       aussitôt). On compte les prises possibles des deux camps. */
+    const autreTrait = (f) => f.replace(/ ([wb]) /, (m, c) => (c === 'w' ? ' b ' : ' w '));
+    const prises = (f) => { try { return new (Ch())(f).moves({ verbose: true }).filter(m => m.captured).length; } catch (e) { return Infinity; } };
+    const j0 = new (Ch())(base), echec0 = j0.isCheck(), prises0 = prises(base), prisesAutre0 = prises(autreTrait(base));
+    const vus = new Set([base]), res = [];
+    for (const [i, nf1, nr1, j, nf2, nr2] of cands) {
+      const g = Array.from({ length: 8 }, () => Array(8).fill(''));
+      for (let k = 0; k < pieces.length; k++) {
+        const x = pieces[k];
+        const f = k === i ? nf1 : k === j ? nf2 : x.f;
+        const r = k === i ? nr1 : k === j ? nr2 : x.r;
+        g[7 - r][f] = x.ch;
+      }
+      const fenV = grilleEnFen(g) + ' ' + tour + ' - - 0 1';
+      if (vus.has(fenV)) continue;
+      vus.add(fenV);
+      if (!nommer(th, fenV, niv)) continue;
+      if (!legale(fenV)) continue;
+      if (th.fin !== 'mat' && priseGratuite(fenV)) continue;
+      if (new (Ch())(fenV).isCheck() !== echec0 || prises(fenV) > prises0 || prises(autreTrait(fenV)) > prisesAutre0) continue;
+      res.push(fenV);
+      if (res.length >= 40) break;
+    }
+    return res;
+  }
+  /* Choisit une position du thème depuis la bibliothèque FINALES_POSITIONS,
+     la déforme deux fois sur trois (si `opts.moteur` le confirme), puis
+     applique une symétrie au hasard pour l'affichage.
+     `opts` : { moteur, alea, recentes, essais (4), noeuds (120000), delai (2500) }.
+     Renvoie { fen, joueur, obj, fin, tenir, classe, dtm, deforme, cle } ou null. */
+  async function choisir(th, niveau, opts) {
+    opts = opts || {};
+    const biblio = racine.FINALES_POSITIONS;
+    const parNiv = biblio && biblio[th.id];
+    if (!parNiv) return null;
+    const cible = Math.max(1, Math.min(3, Math.round(niveau || 1)));
+    const ordre = [1, 2, 3].sort((a, b) => Math.abs(a - cible) - Math.abs(b - cible) || a - b);
+    const classe = ordre.find(n => Array.isArray(parNiv[n]) && parNiv[n].length > 0);
+    if (!classe) return null;
+    const entrees = parNiv[classe];
+    const alea = opts.alea || Math.random;
+    const rec = new Set(opts.recentes || []);
+    const frais = [];
+    for (let i = 0; i < entrees.length; i++) if (!rec.has(th.id + ':' + classe + ':' + i)) frais.push(i);
+    const pool = frais.length ? frais : entrees.map((_, i) => i);
+    const idx = pool[Math.floor(alea() * pool.length)];
+    const cle = th.id + ':' + classe + ':' + idx;
+    const [pt, o, dtmInit] = entrees[idx];
+    let fen = pt + ' - - 0 1';
+    const obj = o === 'a' ? 'annuler' : 'gagner';
+    let dtm = dtmInit === undefined ? null : dtmInit;
+    let deforme = false;
+    const essais = opts.essais !== undefined ? opts.essais : 4;
+    const noeuds = opts.noeuds || 120000;
+    const delai = opts.delai !== undefined ? opts.delai : 2500;
+    if (opts.moteur && essais > 0 && alea() < 2 / 3) {
+      const nListe = niveauListe(th, fen, classe);
+      if (nListe !== null) {
+        const voisines = deformer(th, fen, nListe, alea);
+        const cibleV = obj === 'gagner' ? 2 : 0;
+        const jusqua = Date.now() + delai;
+        for (let i = 0; i < voisines.length && i < essais && Date.now() < jusqua; i++) {
+          let v = null;
+          try { v = await apercuStockfish(opts.moteur, voisines[i], noeuds); } catch (e) { /* moteur indisponible : on garde l'entrée telle quelle */ break; }
+          if (v === cibleV) { fen = voisines[i]; deforme = true; dtm = null; break; }
+        }
+      }
+    }
+    const sansPion = !/[pP]/.test(fen.split(' ')[0]);
+    if (sansPion) {
+      fen = symetrie(fen, Math.floor(alea() * 8));
+      if (alea() < 0.5) fen = miroir(fen, true, false);
+    } else {
+      const cotes = alea() < 0.5, couleurs = alea() < 0.5;
+      fen = miroir(fen, couleurs, cotes);
+    }
+    const joueur = fen.split(' ')[1];
+    return { fen, joueur, obj, fin: finDe(th, obj), tenir: th.tenir, classe, dtm, deforme, cle };
+  }
+
+  /* Utilisé par l'outil hors de l'application (outils/finales/) pour bâtir la
+     bibliothèque finales-positions.js. Tire une position du thème au niveau
+     voulu (1 à 3). `opts` : { verdict (fen → verdict), alea, requetes (10 par
+     défaut), apercu (fen → résultat rapide, ou undefined), apercus (combien
+     au plus) }. Renvoie { fen, joueur, obj, fin, tenir, v, classe, essais }
+     ou null. */
   async function tirer(th, niveau, opts) {
     const alea = opts.alea || Math.random, cible = Math.max(1, Math.min(3, Math.round(niveau || 1)));
     const liste = typeof th.liste === 'function' ? th.liste(cible) : th.liste;
@@ -364,10 +521,10 @@
              au moins trois coups avant la promotion ou la prise (distance
              à la conversion des tables).
            — Dans les finales de pions, où tout se joue à un temps près, au
-             plus la moitié des coups qui tiennent (trois tolérés) ; hors
-             ligne, six sur dix, car Stockfish voit plus de coups « bons »
-             que les tables. Ailleurs (Lucena, Philidor, dame contre tour…),
-             la difficulté est la méthode sur la durée, pas le premier coup. */
+             plus la moitié des coups qui tiennent (trois tolérés) ; avec
+             Stockfish, six sur dix, car il voit plus de coups « bons » que
+             les tables. Ailleurs (Lucena, Philidor, dame contre tour…), la
+             difficulté est la méthode sur la durée, pas le premier coup. */
         if (th.fin !== 'mat') {
           if (priseGratuite(fen)) continue;
           if (!th.seuls && obj === 'gagner' && v.dtz !== null && v.dtz !== undefined && Math.abs(v.dtz) < 5) continue;
@@ -375,8 +532,8 @@
           if (th.seuls && bons > Math.max(3, Math.ceil(connus.length * part))) continue;
         }
         let classe = th.mesure === 'dtm' ? classeDtm(th, v.dtm) : null;
-        /* sans les tables, pas de distance au mat sûre : pour les mats, la
-           difficulté vient seulement de la place du roi (zoneRoi) */
+        /* sans distance au mat sûre : pour les mats, la difficulté vient
+           seulement de la place du roi (zoneRoi) */
         if (th.mesure === 'dtm' && v.source === 'stockfish') classe = cible;
         if (classe === null) classe = bons >= 3 ? 1 : bons === 2 ? 2 : 3;
         const r = { fen, joueur: fen.split(' ')[1], obj, fin: finDe(th, obj), tenir: th.tenir, v, classe, essais: demandes, bons, total: connus.length };
@@ -387,29 +544,10 @@
     return repli;
   }
 
-  /* ------------------------------------------------------------ l'adversaire
-     `v` : le verdict de la position, l'adversaire au trait. Il garde son
-     meilleur résultat ; gagnant, il va au plus court ; perdant, il résiste
-     le plus longtemps ; nul, `departager(ucis)` (Stockfish) choisit le coup
-     le plus gênant. Sans les tables, le meilleur coup de Stockfish. */
-  async function coupAdverse(v, departager, alea) {
-    alea = alea || Math.random;
-    if (v.source === 'stockfish') return v.coups[0] ? v.coups[0].uci : null;
-    const cs = v.coups.filter(c => c.v !== null && c.v !== undefined);
-    if (!cs.length) return v.coups[0] ? v.coups[0].uci : null;
-    const max = Math.max(...cs.map(c => c.v));
-    let cands = cs.filter(c => c.v === max);
-    const loin = (c) => (c.dtm !== null && c.dtm !== undefined ? Math.abs(c.dtm) : c.dtz !== null && c.dtz !== undefined ? Math.abs(c.dtz) : 0);
-    if (max > 0) { const m = Math.min(...cands.map(loin)); cands = cands.filter(c => loin(c) === m); }
-    else if (max < 0) { const m = Math.max(...cands.map(loin)); cands = cands.filter(c => loin(c) === m); }
-    else if (departager && cands.length > 1) {
-      const u = await departager(cands.map(c => c.uci));
-      if (u) return u;
-    }
-    return cands[Math.floor(alea() * cands.length)].uci;
-  }
-
-  racine.Finales = { THEMES, GROUPES, Tables, verdict, verdictStockfish, apercuStockfish, classeCp, tirer, coupAdverse, garde, legale, miroir, fenDe, poser, classeDtm, priseGratuite, CAT, nbPieces };
+  racine.Finales = {
+    THEMES, GROUPES, apercuStockfish, classeCp, tirer, garde, legale, miroir, fenDe, poser,
+    classeDtm, priseGratuite, CAT, nbPieces, nommer, niveauListe, symetrie, deformer, choisir, faute,
+  };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* ==========================================================================
@@ -420,7 +558,8 @@ if (typeof tx === 'undefined' && typeof window !== 'undefined') {
 }
 const FIN = {
   th: null, pos: null, jeu: null, plateau: null, moteur: null, jeton: 0,
-  enCours: false, pense: false, attente: false, vAvant: null, depart: null, source: 'tables',
+  enCours: false, pense: false, attente: false, advArme: false,
+  analyse: null, analyseFen: null, recentes: [],
   erreur: false, reprises: 0, indices: 0, coups: 0, indice: 0, fautes: new Set(),
 };
 const pauseF = (ms) => new Promise(r => setTimeout(r, ms));
@@ -429,6 +568,41 @@ const statFinale = (id) => Object.assign({ niveau: 1, essais: 0, reussites: 0, p
 const fmtNivF = (n) => String(Math.round(n * 100) / 100).replace('.', typeof I18N !== 'undefined' ? I18N.dec : ',');
 const frF = (s) => (typeof fr === 'function' ? fr(s) : s);
 const objectifsDe = (th) => [...new Set(Object.values(th.cotes))];
+const invV = (v) => (v === null || v === undefined ? null : v === 0 ? 0 : -v);
+
+async function analyser(fen, noeuds) {
+  if (!FIN.moteur || !FIN.moteur.vivant()) return null;
+  try {
+    const e = await FIN.moteur.evaluer(fen, noeuds);
+    const dtm = e.cp > 9000 ? 2 * (10000 - e.cp) - 1 : e.cp < -9000 ? -2 * (10000 + e.cp) : null;
+    return { uci: e.best, cp: e.cp, v: Finales.classeCp(e.cp), dtm };
+  } catch (err) {
+    /* moteur indisponible pendant le calcul */
+    return null;
+  }
+}
+function lancerAnalyseF(fen) {
+  if (FIN.analyse && FIN.analyseFen === fen) return FIN.analyse;
+  FIN.analyseFen = fen;
+  FIN.analyse = analyser(fen, 300000);
+  return FIN.analyse;
+}
+function fenApresUci(fen, uci) {
+  if (!fen || !uci) return null;
+  try {
+    const j = new Chess(fen);
+    const m = j.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined });
+    return m ? j.fen() : null;
+  } catch (e) { /* coup illégal */ return null; }
+}
+function sanDeUci(fen, uci) {
+  if (!fen || !uci) return uci || '';
+  try {
+    const j = new Chess(fen);
+    const m = j.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
+    return m ? m.san : uci;
+  } catch (e) { /* coup illégal : on garde l'UCI */ return uci; }
+}
 
 /* ------------------------------------------------------------- l'accueil */
 function rendreFinales() {
@@ -480,7 +654,11 @@ function brancherFinales() {
   $('#fin-indice').addEventListener('click', indiceF);
   $('#fin-idee-btn').addEventListener('click', () => { const z = $('#fin-idee'); z.hidden = !z.hidden; });
   $('#fin-nouvelle').addEventListener('click', () => { abandonF(); lancerFinale(FIN.th.id); });
-  $('#fin-quitter').addEventListener('click', () => { abandonF(); FIN.jeton++; vueEntrainement(); });
+  $('#fin-quitter').addEventListener('click', () => {
+    abandonF(); FIN.jeton++;
+    if (FIN.moteur && FIN.moteur.vivant()) FIN.moteur.arreter();
+    vueEntrainement();
+  });
 }
 function etatF(t, cls) {
   const z = $('#fin-etat');
@@ -492,7 +670,11 @@ const ajouterF = (z, ...k) => z.append(...k.filter(x => x !== null && x !== unde
 async function lancerFinale(id) {
   const th = Finales.THEMES.find(t => t.id === id); if (!th) return;
   const jeton = ++FIN.jeton;
-  Object.assign(FIN, { th, pos: null, enCours: false, pense: true, attente: false, erreur: false, reprises: 0, indices: 0, coups: 0, indice: 0, fautes: new Set() });
+  if (FIN.moteur && FIN.moteur.vivant()) FIN.moteur.arreter();
+  Object.assign(FIN, {
+    th, pos: null, enCours: false, pense: true, attente: false,
+    analyse: null, analyseFen: null, erreur: false, reprises: 0, indices: 0, coups: 0, indice: 0, fautes: new Set(),
+  });
   $('#ent-accueil').hidden = true; $('#ent-drill').hidden = true; if ($('#ent-lecon')) $('#ent-lecon').hidden = true; $('#fin-seance').hidden = false;
   if (!FIN.plateau) FIN.plateau = new Plateau($('#plateau-fin'));
   brancherFinales();
@@ -502,43 +684,47 @@ async function lancerFinale(id) {
   $('#fin-idee').hidden = true; $('#fin-idee').textContent = tx(th.idee);
   $('#fin-promo').hidden = true;
   $('#fin-indice').disabled = true;
-  const enLigne = Finales.Tables.disponible();
-  etatF(enLigne ? tx('Je tire une position…') : tx('Hors ligne : Stockfish cherche une position…'), 'info');
+  etatF(tx('Je prépare une position…'), 'info');
   window.scrollTo(0, 0);
+  let moteurOk = false;
   if (typeof DEGRADE === 'undefined' || !DEGRADE) {
-    if (!FIN.moteur || !FIN.moteur.vivant()) FIN.moteur = new Moteur();
-    await FIN.moteur.pret();
+    try {
+      if (!FIN.moteur || !FIN.moteur.vivant()) FIN.moteur = new Moteur();
+      await FIN.moteur.pret();
+      moteurOk = FIN.moteur.vivant();
+    } catch (e) {
+      /* Stockfish ne démarre pas : la position s'affiche quand même sans adversaire */
+      moteurOk = false;
+    }
   }
-  /* Hors ligne (ou les tables muettes), Stockfish fait tout : un coup d'œil
-     rapide écarte les positions au mauvais résultat, puis l'analyse
-     complète, coup par coup, sur celles qui restent. */
-  const options = {
-    verdict: (fen) => Finales.verdict(fen, FIN.moteur),
-    apercu: FIN.moteur ? async (fen) => (Finales.Tables.disponible() ? undefined : Finales.apercuStockfish(FIN.moteur, fen)) : null,
-    /* hors ligne, pas de limite de débit : plus d'essais, mais 20 s au plus */
-    requetes: enLigne ? 10 : 20, apercus: enLigne ? 40 : 160, delai: enLigne ? 30000 : 20000,
-    progres: enLigne ? null : (n) => { if (jeton === FIN.jeton && n) etatF(tx('Hors ligne : Stockfish cherche une position… ({0} essayées)', [n]), 'info'); },
-  };
-  let pos = await Finales.tirer(th, statFinale(id).niveau, options);
-  /* en ligne, une seconde série de demandes si la première n'a rien donné */
-  if (!pos && jeton === FIN.jeton && Finales.Tables.disponible()) pos = await Finales.tirer(th, statFinale(id).niveau, options);
+  if (jeton !== FIN.jeton) return;
+  const pos = await Finales.choisir(th, statFinale(id).niveau, {
+    moteur: moteurOk ? FIN.moteur : null,
+    recentes: FIN.recentes,
+  });
   if (jeton !== FIN.jeton) return;
   FIN.pense = false;
   if (!pos) {
-    const pourquoi = !FIN.moteur ? tx('Je n’ai pas pu tirer de position : les tables de Lichess ne répondent pas, et Stockfish ne tourne pas ici.')
-      : Finales.Tables.disponible() ? tx('Je n’ai pas pu tirer de position cette fois.')
-        : tx('Hors ligne, Stockfish n’a pas trouvé de position assez sûre pour ce thème cette fois.');
-    etatF([pourquoi, ' ', el('button', { class: 'lien', onclick: () => lancerFinale(id) }, tx('Réessayer'))], 'ko');
+    etatF([tx('Aucune position disponible pour ce thème.'), ' ', el('button', { class: 'lien', onclick: () => lancerFinale(id) }, tx('Réessayer'))], 'ko');
     return;
   }
-  Object.assign(FIN, { pos, jeu: new Chess(pos.fen), vAvant: pos.v, depart: pos.v, source: pos.v.source, enCours: true });
+  if (pos.cle) FIN.recentes = FIN.recentes.filter(k => k !== pos.cle).concat(pos.cle).slice(-5);
+  Object.assign(FIN, { pos, jeu: new Chess(pos.fen), enCours: moteurOk });
   /* « il ne lui reste que son roi » ne compte que s'il avait autre chose au départ */
   FIN.advArme = FIN.jeu.board().flat().some(x => x && x.color !== pos.joueur && x.type !== 'k');
   FIN.plateau.persistantes = {}; FIN.plateau.marques = {};
   FIN.plateau.position(pos.fen, pos.joueur);
-  FIN.plateau.onCoup = coupFinPlateau;
   majSousF(); majCoupsF();
+  if (!moteurOk) {
+    FIN.plateau.onCoup = null;
+    $('#fin-indice').disabled = true;
+    etatF([tx('Stockfish ne tourne pas ici : sans lui, pas d’adversaire.'), ' ',
+      el('button', { class: 'lien', onclick: () => lancerFinale(id) }, tx('Réessayer'))], 'ko');
+    return;
+  }
+  FIN.plateau.onCoup = coupFinPlateau;
   $('#fin-indice').disabled = false;
+  lancerAnalyseF(pos.fen);
   etatF(tx('À toi de jouer.'), 'info');
 }
 const OBJECTIFS_F = () => ({
@@ -549,16 +735,14 @@ const coupsMat = (dtm) => (dtm === null || dtm === undefined ? null : Math.ceil(
 function majSousF() {
   const p = FIN.pos, z = $('#fin-sous'); if (!p) return;
   z.innerHTML = '';
-  const court = FIN.depart.source === 'tables' ? coupsMat(FIN.depart.dtm) : null;
+  const court = coupsMat(p.dtm);
   const regle = p.fin === 'mat'
     ? (court ? tx('Mate avant la règle des 50 coups. Le plus court : mat en {0}.', [court]) : tx('Mate avant la règle des 50 coups.'))
     : p.fin === 'promotion' ? tx('Réussi quand ton pion est promu et que la position reste gagnante, ou au mat.')
       : p.fin === 'conversion' ? tx('Réussi quand il ne lui reste que son roi, ou au mat.')
         : tx('Réussi après {0} coups sans faute, ou à la nulle (pat, répétition, matériel insuffisant).', [p.tenir]);
   ajouterF(z, el('strong', {}, OBJECTIFS_F()[p.joueur + '-' + p.obj]), ' ', regle, el('br'),
-    el('span', { class: 'sous' }, FIN.source === 'tables'
-      ? tx('Adversaire : jeu parfait, d’après les tables de finales de Lichess.')
-      : tx('Hors ligne : Stockfish a tiré la position, il joue à pleine force et juge tes coups, moins sûrement que les tables.')));
+    el('span', { class: 'sous' }, tx('Adversaire : Stockfish, à pleine force. Il ne te reproche un coup que s’il en voit un meilleur qui tenait.')));
 }
 function majCoupsF() {
   const z = $('#fin-coups'); z.innerHTML = '';
@@ -583,6 +767,7 @@ function choisirPromotionF(de, vers) {
       el('button', { class: 'b g', onclick: () => { z.hidden = true; jouerFinale(de + vers + p); } }, nom)));
 }
 async function jouerFinale(uci) {
+  if (!FIN.enCours || FIN.pense || FIN.attente) return;
   const jeu = FIN.jeu;
   let mv;
   try { mv = jeu.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined }); } catch (e) { return; }
@@ -592,25 +777,64 @@ async function jouerFinale(uci) {
   FIN.plateau.persistantes = { [mv.from]: 'dernier', [mv.to]: 'dernier' };
   FIN.plateau.marques = FIN.plateau.persistantes;
   FIN.plateau.animerVers(jeu.fen(), mv);
+  majCoupsF();
+  if (jeu.isGameOver()) { finSiBesoinF('moi', mv); return; }
+  const jeton = FIN.jeton, t0 = Date.now(), fenApres = jeu.fen(), obj = FIN.pos.obj;
+  FIN.pense = true;
+  etatF(tx('L’adversaire réfléchit…'), 'info');
+  const a = await analyser(fenApres, 400000);
+  if (jeton !== FIN.jeton) return;
+  const vRapide = a ? invV(a.v) : null;
+  let avant = null, d1 = null, vProfond, vMeilleur;
   /* une faute, c'est perdre l'objectif qu'on tenait encore : une fois la
      position perdue (après « Continuer quand même »), plus de reproche */
-  const tenait = FIN.vAvant && Finales.garde(FIN.pos.obj, FIN.vAvant.v);
-  const j = tenait ? FIN.vAvant.coups.find(c => c.uci === uci) : null;
-  const ok = j && j.v !== null && j.v !== undefined ? Finales.garde(FIN.pos.obj, j.v) : null;
-  if (ok === false) { FIN.fautes.add(jeu.history().length - 1); majCoupsF(); erreurF(); return; }
-  majCoupsF();
-  if (finSiBesoinF('moi', mv)) return;
-  await tourAdverseF();
+  if (!FIN.erreur && vRapide !== null && !Finales.garde(obj, vRapide)) {
+    avant = await FIN.analyse;
+    if (jeton !== FIN.jeton) return;
+    if (avant && avant.uci && avant.uci !== uci) {
+      d1 = await analyser(fenApres, 1500000);
+      if (jeton !== FIN.jeton) return;
+      vProfond = d1 ? invV(d1.v) : null;
+      if (vProfond !== null && !Finales.garde(obj, vProfond)) {
+        const fenBest = fenApresUci(FIN.analyseFen, avant.uci);
+        if (fenBest) {
+          const jBest = new Chess(fenBest);
+          if (jBest.isCheckmate()) vMeilleur = 2;
+          else if (jBest.isGameOver()) vMeilleur = 0;
+          else {
+            const d2 = await analyser(fenBest, 1500000);
+            if (jeton !== FIN.jeton) return;
+            vMeilleur = d2 ? invV(d2.v) : null;
+          }
+        }
+      }
+    }
+  }
+  if (!FIN.erreur && Finales.faute(obj, vRapide, vProfond, vMeilleur)) {
+    FIN.pense = false;
+    FIN.fautes.add(jeu.history().length - 1);
+    majCoupsF();
+    erreurF(avant, d1 || a);
+    return;
+  }
+  if (finSiBesoinF('moi', mv)) { FIN.pense = false; return; }
+  await tourAdverseF(d1 || a, t0);
 }
 /* Le coup laisse filer le gain (ou la nulle) : on le dit tout de suite, avec
-   les coups qui tenaient ; tu peux le reprendre, ou continuer pour voir. */
-function erreurF() {
+   le coup qui tenait ; tu peux le reprendre, ou continuer pour voir. */
+function erreurF(avant, reponse) {
   FIN.erreur = true; FIN.attente = true;
-  const p = FIN.pos, bons = FIN.vAvant.coups.filter(c => Finales.garde(p.obj, c.v)).slice(0, 4).map(c => frF(c.san));
+  const p = FIN.pos;
+  const bon = avant && avant.uci ? frF(sanDeUci(FIN.analyseFen, avant.uci)) : '';
   etatF([el('strong', {}, p.obj === 'gagner' ? tx('Ce coup laisse filer le gain.') : tx('Ce coup perd.')), ' ',
-    bons.length ? tx('Il fallait : {0}.', [bons.join(', ')]) : '', el('br'),
+    bon ? tx('Il fallait : {0}.', [bon]) : '', el('br'),
     el('button', { class: 'b', onclick: reprendreF }, tx('Reprendre le coup')), ' ',
-    el('button', { class: 'b g', onclick: () => { FIN.attente = false; etatF(tx('On continue : regarde comment il en profite.'), 'info'); if (!finSiBesoinF('moi')) tourAdverseF(); } }, tx('Continuer quand même'))], 'ko');
+    el('button', { class: 'b g', onclick: () => {
+      if (!FIN.attente) return;
+      FIN.attente = false;
+      etatF(tx('On continue : regarde comment il en profite.'), 'info');
+      if (!finSiBesoinF('moi')) tourAdverseF(reponse);
+    } }, tx('Continuer quand même'))], 'ko');
   if (typeof Son !== 'undefined') Son.jouer('faux');
 }
 function reprendreF() {
@@ -624,53 +848,54 @@ function reprendreF() {
   etatF(tx('Coup repris : trouve mieux.'), 'info');
 }
 /* L'indice : la pièce à jouer, puis la case. */
-function indiceF() {
-  if (!FIN.enCours || FIN.pense || FIN.attente || !FIN.vAvant) return;
-  const bon = FIN.vAvant.coups.find(c => Finales.garde(FIN.pos.obj, c.v));
-  if (!bon) return;
+async function indiceF() {
+  if (!FIN.enCours || FIN.pense || FIN.attente || !FIN.analyse) return;
+  const jeton = FIN.jeton, fen = FIN.jeu.fen();
+  const a = await FIN.analyse;
+  if (jeton !== FIN.jeton || !FIN.enCours || FIN.pense || FIN.attente || FIN.jeu.fen() !== fen) return;
+  if (!a || !a.uci) return;
   FIN.indice = Math.min(2, FIN.indice + 1); FIN.indices++;
-  const mk = { [bon.uci.slice(0, 2)]: 'indice' };
-  if (FIN.indice >= 2) mk[bon.uci.slice(2, 4)] = 'indice';
+  const mk = { [a.uci.slice(0, 2)]: 'indice' };
+  if (FIN.indice >= 2) mk[a.uci.slice(2, 4)] = 'indice';
   FIN.plateau.marquer(Object.assign({}, FIN.plateau.persistantes || {}, mk));
-  etatF(FIN.indice >= 2 ? tx('Indice : {0}.', [frF(bon.san)]) : tx('Indice : la pièce entourée.'), 'info');
+  const san = sanDeUci(fen, a.uci);
+  etatF(FIN.indice >= 2 ? tx('Indice : {0}.', [frF(san)]) : tx('Indice : la pièce entourée.'), 'info');
 }
 
 /* ------------------------------------------------------------- l'adversaire */
-async function tourAdverseF() {
-  const jeton = FIN.jeton, fen = FIN.jeu.fen(), t0 = Date.now();
-  FIN.pense = true;
-  etatF(tx('L’adversaire réfléchit…'), 'info');
-  /* hors ligne : son meilleur coup, une seule ligne mais plus profonde */
-  const v = Finales.Tables.disponible() || !FIN.moteur ? await Finales.verdict(fen, FIN.moteur) : null;
-  if (jeton !== FIN.jeton) return;
-  let uci = null;
-  if (!v && FIN.moteur) FIN.source = 'stockfish';
-  if (v) {
-    FIN.source = v.source;
-    const departager = FIN.moteur ? async (ucis) => {
-      const l = await FIN.moteur.multi(fen, 250000, Math.min(60, FIN.jeu.moves().length));
-      const x = l.find(c => ucis.includes(c.uci));
-      return x ? x.uci : null;
-    } : null;
-    uci = await Finales.coupAdverse(v, departager);
+async function tourAdverseF(analyse, t0) {
+  const jeton = FIN.jeton, fen = FIN.jeu.fen();
+  if (!t0) {
+    t0 = Date.now();
+    FIN.pense = true;
+    etatF(tx('L’adversaire réfléchit…'), 'info');
   }
-  if (!uci && FIN.moteur) { const l = await FIN.moteur.multi(fen, 600000, 1); uci = l[0] && l[0].uci; }
-  if (!uci) { const l = FIN.jeu.moves({ verbose: true }); if (l[0]) uci = l[0].from + l[0].to + (l[0].promotion || ''); }
+  let uci = analyse && analyse.uci;
+  if (!uci && FIN.moteur && FIN.moteur.vivant()) {
+    try {
+      const l = await FIN.moteur.multi(fen, 600000, 1);
+      uci = l[0] && l[0].uci;
+    } catch (e) { /* repli sur le premier coup légal */ }
+  }
   const reste = 450 - (Date.now() - t0);
   if (reste > 0) await pauseF(reste);
-  if (jeton !== FIN.jeton || !uci) return;
-  let mv; try { mv = FIN.jeu.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); } catch (e) { mv = null; }
-  if (!mv) return;
+  if (jeton !== FIN.jeton) return;
+  let mv = null;
+  if (uci) {
+    try { mv = FIN.jeu.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); } catch (e) { mv = null; }
+  }
+  if (!mv) {
+    const l = FIN.jeu.moves({ verbose: true });
+    if (l[0]) mv = FIN.jeu.move(l[0]);
+  }
+  if (!mv) { FIN.pense = false; return; }
   FIN.plateau.persistantes = { [mv.from]: 'dernier', [mv.to]: 'dernier' };
   FIN.plateau.marques = FIN.plateau.persistantes;
   FIN.plateau.animerVers(FIN.jeu.fen(), mv);
   majCoupsF();
   if (finSiBesoinF('lui', mv)) { FIN.pense = false; return; }
-  FIN.vAvant = await Finales.verdict(FIN.jeu.fen(), FIN.moteur);
-  if (jeton !== FIN.jeton) return;
-  if (FIN.vAvant) FIN.source = FIN.vAvant.source;
+  lancerAnalyseF(FIN.jeu.fen());
   FIN.pense = false;
-  majSousF();
   etatF(tx('À toi de jouer.'), 'info');
 }
 
@@ -710,7 +935,7 @@ function terminerF(reussi, raison) {
   if (reussi) s.reussites++;
   if (parfait) { s.parfaites++; s.niveau = Math.min(3, s.niveau + 0.25); }
   else if (!reussi && raison !== 'abandon') s.niveau = Math.max(1, s.niveau - 0.25);
-  const court = FIN.depart.source === 'tables' ? coupsMat(FIN.depart.dtm) : null;
+  const court = coupsMat(FIN.pos && FIN.pos.dtm);
   if (raison === 'mat' && court) s.dernierMat = [FIN.coups, court];
   sauver();
   if (raison === 'abandon') return;

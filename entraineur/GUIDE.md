@@ -171,48 +171,50 @@ il revient le lendemain.
   cavalier, fou contre cavalier avec des pions, tour, fou et pion contre tour, dame
   contre tour et pion.
 
-**La position.** Chaque clic sur un thème tire une position au hasard : les pièces sont
-posées là où le thème a du sens (pour Lucena, le pion sur la 7e et le roi devant lui ;
-pour le carré, le roi adverse loin de son pion), puis l'échiquier est parfois retourné
-ou inversé de gauche à droite. La position n'est gardée que si elle a le bon résultat
-(gagnée quand il faut gagner, nulle quand il faut annuler) et qu'on peut s'y tromper :
-au moins un de tes coups doit laisser filer le gain ou la nulle. Tu joues tantôt les
-blancs, tantôt les noirs.
+**La bibliothèque et les déformations.** Tout vient d'une bibliothèque de positions
+livrée avec l'application, sans aucun appel réseau. Les positions de départ ont été
+vérifiées aux tables de finales (jusqu'à 4 pièces) ou à Stockfish (au-delà), et
+classées par niveau, dans le repère de chaque thème
+(pour Lucena, le pion sur la 7e et le roi devant lui ; pour Philidor, la tour sur la
+6e ; pour le carré, le roi adverse loin de son pion), non triviales et où l'on peut se
+tromper. Les cinq dernières positions jouées sont évitées pour ne pas retomber dessus.
 
-Et elle ne doit pas être triviale : jamais de prise gratuite au premier coup (le roi qui
-prend le pion d'emblée) ; pour gagner, au moins trois coups avant la promotion ou la
-prise ; dans les finales de pions, où tout se joue à un temps près, pas plus de la
-moitié des coups qui tiennent.
+Pour renouveler les positions, deux déformations s'enchaînent :
 
-**La vérité** vient des tables de finales de Lichess (Syzygy, exactes jusqu'à 7 pièces,
-gratuites, sans compte) : le résultat de la position et de chacun de tes coups, et la
-distance au mat. Si les tables refusent pour un moment (trop de demandes), Stockfish
-prend le relais une minute.
+- **déplacement d'une ou deux pièces**, deux fois sur trois : chacune bouge d'une case
+  vers une case libre (les pions restant entre la 2e et la 7e rangée). La voisine n'est
+  gardée que si les propriétés du thème tiennent toujours (roi au bord au niveau 1 d'un
+  mat, roi devant son pion pour Lucena, tour sur la 6e pour Philidor…), que la position
+  est légale, sans prise gratuite hors mats, sans nouvelle prise ni nouvel échec pour
+  l'un ou l'autre camp (deux tours posées côte à côte se résoudraient d'un coup), et
+  qu'un coup d'œil de Stockfish confirme le résultat (gagné ou nul). La distance au mat
+  exacte n'étant plus connue, elle n'est alors plus affichée ;
+- **symétries pour l'affichage**, à chaque fois : sans pion, une des huit symétries de
+  l'échiquier (colonnes inversées, rangées inversées, transposition par la grande
+  diagonale) ; avec des pions, l'inversion gauche-droite une fois sur deux ; puis
+  l'échange des couleurs une fois sur deux. Ces symétries préservent exactement le
+  résultat et la distance au mat. Tu joues tantôt les blancs, tantôt les noirs.
 
-**Hors connexion**, tout marche avec Stockfish seul : il tire la position (un coup
-d'œil rapide écarte celles qui n'ont pas le bon résultat, puis il analyse chaque coup
-de celles qui restent), joue l'adversaire à pleine force et juge tes coups. Il compte
-un coup gagnant à partir de 1,5 point d'avance (ou un mat), nul jusqu'à 1 point, et
-ne te reproche jamais un coup entre les deux. Il est moins sûr que les tables (dans
-Lucena, il voit gagnants des coups qui ne le sont pas), ne donne pas la distance au
-mat, et met un peu plus de temps à tirer une position (20 secondes au plus). L'écran
-dit quand c'est lui qui juge.
+**Stockfish, sans réseau.** Plus rien ne sort sur Internet : tout tourne dans
+l'application, même hors connexion. Stockfish joue l'adversaire à pleine force et juge
+tes coups. Il compte un coup gagnant à partir de 1,5 point d'avance (ou un mat), nul
+jusqu'à 1 point, et ne reproche jamais un coup entre les deux.
 
-**L'adversaire** joue parfaitement : il garde son meilleur résultat, gagne au plus vite
-quand il gagne, résiste le plus longtemps quand il perd, et quand la position est
-nulle, Stockfish choisit parmi les coups qui la gardent nulle celui qui te pose le plus
-de problèmes. Sans les tables, c'est Stockfish à pleine force.
+**La règle prudente de la faute.** Comme Stockfish n'est pas des tables exactes, il ne
+te reproche un coup qu'après vérification : si un premier coup d'œil juge que ton coup
+laisse filer l'objectif, Stockfish revérifie en profondeur ton coup et son meilleur
+coup, à profondeur égale, et ne signale une faute que si son coup tenait et pas le tien.
 
-**Pendant la partie.** Si ton coup laisse filer le gain (ou perd une position nulle),
-tu le sais tout de suite, avec les coups qui tenaient. « Reprendre le coup » revient en
-arrière ; « Continuer quand même » laisse l'adversaire te montrer comment il en profite.
-« Indice » entoure la pièce à jouer, puis la case. « L'idée » rappelle la méthode du
-thème. Pour une promotion, tu choisis la pièce.
+**Pendant la partie.** Si une faute est confirmée, tu le sais tout de suite, avec le
+coup qui tenait. « Reprendre le coup » revient en arrière ; « Continuer quand même »
+laisse Stockfish te montrer comment il en profite. « Indice » entoure la pièce à jouer,
+puis la case. « L'idée » rappelle la méthode du thème. Pour une promotion, tu choisis
+la pièce.
 
 **Réussi** quand :
 
-- pour un mat de base : tu mates avant la règle des 50 coups (le bilan compare ton
-  nombre de coups au plus court) ;
+- pour un mat de base : tu mates avant la règle des 50 coups (sur une position non
+  déformée, le bilan compare ton nombre de coups au plus court) ;
 - pour gagner une finale : ton pion est promu et la position reste gagnante, ou il ne
   lui reste que son roi, ou tu mates ;
 - pour annuler : tu tiens 8 à 15 coups sans faute selon le thème, ou la partie est

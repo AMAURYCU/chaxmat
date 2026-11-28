@@ -46,10 +46,10 @@ Tout tourne sur ta machine : il n'y a ni compte, ni serveur distant, ni publicit
   minutes, sans Stockfish ; les imports suivants le tiennent à jour.
 - **Mats et finales** : 35 thèmes (mats de base, roi et pion, règle du carré, Lucena,
   Philidor, dame contre pion, dame contre tour, et des finales avancées jusqu'à 7
-  pièces…), chacun une position non triviale tirée au hasard, à gagner ou à annuler
-  contre le jeu parfait des tables de finales de Lichess, ou contre Stockfish seul hors
-  connexion. Un coup qui laisse filer le gain ou la nulle est signalé tout de suite,
-  avec un niveau par thème.
+  pièces…), à partir de positions connues déformées au hasard en gardant l'idée du thème
+  et le résultat, à gagner ou à annuler contre Stockfish à pleine force, sans connexion.
+  Un coup qui laisse filer le gain ou la nulle est signalé tout de suite, avec un niveau
+  par thème.
 - **Progression** jour par jour, filtrable par cadence (blitz, rapide…) et par site, avec
   une courbe Elo par cadence et par site.
 - **Ma séance du jour** : une quinzaine d'exercices choisis parmi tes erreurs
