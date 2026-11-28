@@ -2489,5 +2489,888 @@ window.LECONS_FINALES = [
     ]
    }
   ]
+ },
+ {
+  "id": "autres-finales",
+  "type": "finale",
+  "titre": "Les autres finales",
+  "sous": "Huit finales classiques avec dame, tour, fou ou cavalier : les idées simples pour gagner ou sauver la nulle.",
+  "chapeau": "<p>Après les finales de pions et de tours, tu vas rencontrer d'autres duels sur l'échiquier : dame contre pion, fou de la mauvaise couleur, cavalier contre pion, fous de couleurs opposées ou encore tour contre pièce mineure. Ce ne sont pas des finales à calculer sur vingt coups : chacune repose sur une idée concrète très facile à retenir.</p><p>Chaque section te montre la règle de base et les positions clés à reconnaître ; la plupart ont aussi une courte séquence animée avec son bouton Quiz pour t'exercer sur les coups décisifs.</p>",
+  "sections": [
+   {
+    "id": "dame-contre-pion",
+    "titre": "Dame contre pion sur la 7e",
+    "theme": "a-dame-pion",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Un pion adverse est arrivé à une case de la promotion (sa 7e rangée), et tu as une dame contre lui. Contre un pion central ou du cavalier (colonnes b, d, e ou g), la dame gagne presque toujours. L'idée est de te rapprocher par échecs et <strong>clouages</strong> (empêcher le pion de bouger parce que son roi est derrière) pour forcer le roi adverse à venir devant son pion : chaque fois qu'il le bloque, ton roi gagne un pas."
+     },
+     {
+      "t": "pos",
+      "fen": "8/6K1/8/4Q3/8/8/2kp4/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "e5e2",
+        "v"
+       ],
+       [
+        "c2d1",
+        "g"
+       ]
+      ],
+      "marques": [
+       "d2!",
+       "d1",
+       "g7"
+      ],
+      "legende": "Ici le pion noir en d2 menace de faire dame en d1. Avec <span class=\"mv\">De2</span>, tu cloues le pion sur le roi en c2 : il ne peut plus avancer. Par des échecs, tu vas forcer le roi noir en d1 devant son pion, ce qui laissera un temps libre à ton roi en g7 pour avancer (<span class=\"mv\">Rf6</span>)."
+     },
+     {
+      "t": "p",
+      "html": "Mais attention à la grande exception ! Contre un <strong>pion de la tour</strong> (colonnes a ou h) ou un <strong>pion du fou</strong> (colonnes c ou f), le défenseur peut sauver la nulle si le roi attaquant est trop loin, grâce au <strong>pat</strong> : quand le joueur qui doit jouer n'est pas en échec mais n'a aucun coup légal, la partie est nulle."
+     },
+     {
+      "t": "pos",
+      "fen": "8/8/6K1/8/1Q6/8/p7/k7 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "g6f5",
+        "r"
+       ]
+      ],
+      "marques": [
+       "a1!",
+       "a2"
+      ],
+      "legende": "Contre le pion de la tour a2, le roi noir s'est caché en a1. Si tu approches ton roi par <span class=\"mv\">Rf5</span>, le roi noir n'a plus aucune case : c'est pat ! Impossible de faire avancer ton roi, la partie est nulle."
+     },
+     {
+      "t": "seq",
+      "titre": "Défendre avec le pion du fou : le piège du pat",
+      "fen": "8/8/8/8/8/2Q3K1/2p5/1k6 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "Qb3+",
+       "Ka1",
+       "Kf3",
+       "c1=Q"
+      ],
+      "legendes": [
+       "Les blancs donnent échec en b3 pour te pousser devant ton pion du fou en c2.",
+       "Le seul coup qui annule ! En allant dans le coin <span class=\"mv\">Ra1</span>, tu laisses ton pion c2 sans défense : si les blancs le prennent par <span class=\"mv\">Dxc2</span>, ton roi n'a plus de case, c'est pat !",
+       "Les blancs ne peuvent pas prendre en c2 ; ils essaient d'approcher leur roi par <span class=\"mv\">Rf3</span>.",
+       "Tu n'as plus qu'à faire dame par <span class=\"mv\">c1=D</span> ! Dame contre dame, la partie est nulle."
+      ],
+      "marques": [
+       [
+        "b3",
+        "b1!"
+       ],
+       [
+        "a1",
+        "c2!"
+       ],
+       [
+        "f3",
+        "c1"
+       ],
+       [
+        "c1"
+       ],
+       [
+        "c1",
+        "a1"
+       ]
+      ],
+      "fin": "En entrant dans le coin au lieu de bloquer ton pion, tu as utilisé la menace du pat pour promouvoir tranquillement.",
+      "quiz": [
+       "q-dame-pion-1"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "p",
+      "html": "<strong>Le piège à éviter.</strong> En défense avec un pion du fou en c2, ne joue surtout pas <span class=\"mv\">Rc1</span> sur l'échec <span class=\"mv\">Db3+</span> : tu bloquerais ton propre pion et offrirais au roi blanc le temps gratuit <span class=\"mv\">Rf2</span> pour venir aider sa dame à gagner."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avec la dame, force le roi adverse devant son pion par échecs et clouages pour amener ton roi pas à pas. Contre un pion de la tour ou du fou, le défenseur va dans le coin et sauve la nulle par le pat tant que le roi attaquant est loin."
+     }
+    ]
+   },
+   {
+    "id": "mauvais-fou",
+    "titre": "Fou de la mauvaise couleur",
+    "theme": "a-mauvais-fou",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Un pion de la tour (colonne a ou h) accompagné d'un fou ne gagne pas toujours. Regarde la couleur de la case de promotion : si le fou circule sur l'autre couleur, c'est un <strong>fou de la mauvaise couleur</strong>. Ici, la case a8 est claire alors que le fou blanc ne bouge que sur cases noires : si ton roi atteint le coin a8, la partie est nulle."
+     },
+     {
+      "t": "pos",
+      "fen": "k7/8/PK6/8/5B2/8/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "a6a7",
+        "r"
+       ],
+       [
+        "f4b8",
+        "g"
+       ]
+      ],
+      "marques": [
+       "a8",
+       "f4"
+      ],
+      "legende": "La forteresse : ton roi est installé sur la case claire a8. Le fou blanc (cases noires) ne peut jamais t'y donner échec. Si les blancs poussent <span class=\"mv\">a7</span>, c'est pat ; s'ils déplacent leur roi, tu fais l'aller-retour entre a8 et a7."
+     },
+     {
+      "t": "seq",
+      "titre": "Foncer dans le coin avant d'être coupé",
+      "fen": "3k4/8/8/8/P4B2/4K3/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "Kd4",
+       "Kc8",
+       "Kc5",
+       "Kb7"
+      ],
+      "legendes": [
+       "Le roi blanc accourt vers b6 pour te couper la route du coin a8. Son fou en f4 contrôle déjà c7 et b8.",
+       "Le seul coup qui sauve la partie ! Tu cours droit vers le coin par <span class=\"mv\">Rc8</span> pour passer par la case claire b7, hors de portée du fou de cases noires.",
+       "Les blancs tentent encore de te fermer la porte par <span class=\"mv\">Rc5</span>, menaçant <span class=\"mv\">Rb6</span>.",
+       "Seul coup encore : tu passes par <span class=\"mv\">Rb7</span> ! Au coup suivant ton roi entre en a8 ou en a7, la nulle est assurée."
+      ],
+      "marques": [
+       [
+        "d4",
+        "f4",
+        "b8!",
+        "c7!"
+       ],
+       [
+        "c8",
+        "b7"
+       ],
+       [
+        "c5",
+        "b6!"
+       ],
+       [
+        "b7",
+        "a8"
+       ],
+       [
+        "b7",
+        "a8"
+       ]
+      ],
+      "fin": "Tu as franchi la porte b7 juste à temps : rien ne peut plus t'empêcher d'atteindre le coin clair a8.",
+      "quiz": [
+       "q-mauvais-fou-1"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "pos",
+      "fen": "3k4/8/1K6/P7/5B2/8/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "f4b8",
+        "g"
+       ],
+       [
+        "d8c8",
+        "r"
+       ]
+      ],
+      "marques": [
+       "b8!",
+       "c7!",
+       "b7!",
+       "a8"
+      ],
+      "legende": "Si tu perds un seul temps, le roi blanc atteint b6 et garde b7 pendant que son fou tient c7 et b8. Même après <span class=\"mv\">Rc8</span>, <span class=\"mv\">a6</span> ferme définitivement l'accès au coin : les blancs gagnent."
+     },
+     {
+      "t": "p",
+      "html": "<strong>Le piège à éviter.</strong> Hésiter un seul coup en défense (comme jouer <span class=\"mv\">Rd7</span> au lieu de <span class=\"mv\">Rc8</span>) laisse le roi adverse couper le passage. Et si c'est toi qui attaques, fais exactement l'inverse : utilise ton fou et ton roi pour interdire au roi adverse d'entrer dans le coin."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Pion de la tour + fou qui ne contrôle pas la case de promotion : cours tout droit dans ce coin avec ton roi. Une fois installé, l'adversaire ne peut plus t'en déloger sans faire pat."
+     }
+    ]
+   },
+   {
+    "id": "cavalier-contre-pion",
+    "titre": "Cavalier contre pion",
+    "theme": "a-cavalier-pion",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Un cavalier seul suffit presque toujours pour annuler contre un pion, même quand ton roi est très loin. L'idée est simple : contrôle le plus tôt possible la case de promotion ou une case devant le pion. Dès que le pion avance sur une case surveillée par ton cavalier, tu le manges (ou tu le bloques par des échecs), et tu ramènes ton roi dès que tu peux."
+     },
+     {
+      "t": "pos",
+      "fen": "8/8/6n1/3KP3/8/8/8/k7 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "e5e6",
+        "g"
+       ],
+       [
+        "g6e7",
+        "v"
+       ]
+      ],
+      "marques": [
+       "e7",
+       "e6!"
+      ],
+      "legende": "Ton cavalier en g6 surveille déjà la case e7 devant le pion. Si les blancs poussent <span class=\"mv\">e6</span>, tu sautes par <span class=\"mv\">Ce7+</span> : tu donnes échec au roi et tu bloques le pion en même temps."
+     },
+     {
+      "t": "seq",
+      "titre": "Arrêter le pion de la tour par une fourchette",
+      "fen": "8/6K1/7P/6n1/8/8/k7/8 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "Kg6",
+       "Ne6",
+       "h7",
+       "Nf8+",
+       "Kf7",
+       "Nxh7"
+      ],
+      "legendes": [
+       "Ton cavalier en g5 tenait la case h7 devant le pion. Le roi blanc vient le chasser par <span class=\"mv\">Rg6</span>.",
+       "Le seul saut qui sauve la partie ! De e6, ton cavalier vise la case f8 pour attaquer à la fois le roi et le pion quand il avancera.",
+       "Les blancs poussent <span class=\"mv\">h7</span>, menaçant de faire dame au coup suivant.",
+       "La <strong>fourchette</strong> (une pièce qui attaque deux cibles en même temps) : <span class=\"mv\">Cf8+</span> donne échec au roi en g6 et attaque le pion h7.",
+       "Le roi blanc doit répondre à l'échec et attaque ton cavalier par <span class=\"mv\">Rf7</span>.",
+       "Tu captures le dernier pion par <span class=\"mv\">Cxh7</span>. Il ne reste plus qu'un cavalier contre un roi seul : la partie est nulle !"
+      ],
+      "marques": [
+       [
+        "g6",
+        "g5!"
+       ],
+       [
+        "e6",
+        "f8"
+       ],
+       [
+        "h7",
+        "h8!"
+       ],
+       [
+        "f8",
+        "g6!",
+        "h7!"
+       ],
+       [
+        "f7",
+        "f8!"
+       ],
+       [
+        "h7"
+       ],
+       [
+        "h7"
+       ]
+      ],
+      "fin": "Même avec ton roi loin en a2, ton cavalier a arrêté le pion tout seul en gardant le contrôle des cases devant lui.",
+      "quiz": [
+       "q-cavalier-pion-1"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "pos",
+      "fen": "8/6KP/8/8/6n1/8/8/k7 b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "g4f6",
+        "r"
+       ],
+       [
+        "g4h6",
+        "r"
+       ]
+      ],
+      "marques": [
+       "h8!",
+       "h7",
+       "g7"
+      ],
+      "legende": "Le danger du pion de la tour sur la 7e rangée : au bord, ton cavalier en g4 manque de cases. S'il va en <span class=\"mv\">Cf6</span> ou <span class=\"mv\">Ch6</span>, le roi blanc le capture ; sinon le pion fait dame en h8."
+     },
+     {
+      "t": "p",
+      "html": "<strong>Le piège à éviter.</strong> Reculer le cavalier du mauvais côté (comme <span class=\"mv\">Cf3</span> ou <span class=\"mv\">Ch3</span> au lieu de <span class=\"mv\">Ce6</span>) ou laisser un pion de la tour atteindre la 7e rangée sans tenir la case de promotion : au bord de l'échiquier, le cavalier n'a plus de place pour manœuvrer."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Place ton cavalier devant le pion le plus tôt possible pour contrôler sa route ou sa case de promotion, et ramène ton roi dès que tu le peux. Méfie-toi surtout du pion de la tour sur la 7e rangée."
+     }
+    ]
+   },
+   {
+    "id": "fous-couleurs-opposees",
+    "titre": "Fous de couleurs opposées",
+    "theme": "a-fous-opposes",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Quand ton fou et celui de ton adversaire ne circulent pas sur les mêmes couleurs (un sur cases claires, l'autre sur cases noires), la finale tend très fortement vers la nulle. Même avec deux pions de moins, tu peux souvent tenir ! Le secret : installe un <strong>blocus</strong> (bloquer les pions adverses pour qu'ils ne puissent plus avancer) sur les cases de la couleur de ton fou, ou sacrifie ton fou contre les derniers pions."
+     },
+     {
+      "t": "pos",
+      "fen": "8/6b1/3k4/3P1P2/2B1K3/8/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "g7f6",
+        "v"
+       ],
+       [
+        "f5f6",
+        "r"
+       ]
+      ],
+      "marques": [
+       "d6",
+       "f6",
+       "g7"
+      ],
+      "legende": "Le blocus parfait : ton roi bloque le pion d5 sur la case noire d6 et ton fou de cases noires en g7 surveille la case noire f6. Le fou blanc (cases claires) ne peut jamais attaquer d6 ni f6 ! Si les blancs poussent <span class=\"mv\">f6</span>, tu prends par <span class=\"mv\">Fxf6</span> et c'est nul."
+     },
+     {
+      "t": "p",
+      "html": "<strong>Le piège à éviter.</strong> Laisser les pions adverses avancer sur des cases de la couleur de leur fou, que le tien ne peut pas surveiller, ou garder ton roi loin d'eux : là, même des fous de couleurs opposées ne sauvent plus la partie."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avec des fous de couleurs opposées, bloque les pions adverses sur les cases de la couleur de ton fou et garde ton roi devant le pion le plus dangereux. Si tu peux sacrifier ton fou pour éliminer les derniers pions, fonce : c'est nul."
+     }
+    ]
+   },
+   {
+    "id": "dame-contre-tour",
+    "titre": "Dame contre tour",
+    "theme": "a-dame-tour",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Dame contre tour est gagnant, mais la tour résiste longtemps tant qu'elle reste collée à son roi. Le plan : pousse ensemble le roi et la tour adverses jusqu'au bord de l'échiquier pour atteindre la <strong>position de Philidor</strong>. Là, le défenseur est obligé de séparer sa tour de son roi, et ta dame la gagne aussitôt par une fourchette."
+     },
+     {
+      "t": "pos",
+      "fen": "3k4/2r5/3K4/4Q3/8/8/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "c7c8",
+        "g"
+       ],
+       [
+        "e5e7",
+        "v"
+       ]
+      ],
+      "marques": [
+       "c7!",
+       "d8",
+       "d6"
+      ],
+      "legende": "La position de Philidor : ton roi en d6 tient l'<strong>opposition</strong> (face au roi adverse avec une case entre eux) et attaque la tour c7. C'est aux noirs de jouer, et chaque coup perd : sur <span class=\"mv\">Tc8</span>, <span class=\"mv\">De7#</span> est mat ; si la tour part au loin, ta dame va la prendre sur fourchette."
+     },
+     {
+      "t": "seq",
+      "titre": "Fin de Philidor : punir la tour séparée",
+      "fen": "4k3/3r4/4K3/5Q2/8/8/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Rd1",
+       "Qh5+",
+       "Kd8",
+       "Qxd1+"
+      ],
+      "legendes": [
+       "Dans la position de Philidor, les noirs doivent jouer, et tout coup perd : ici la tour s'éloigne en <span class=\"mv\">Td1</span> (sur <span class=\"mv\">Td8</span>, <span class=\"mv\">Df7#</span> est mat).",
+       "La fourchette ! <span class=\"mv\">Dh5+</span> donne échec au roi en e8 et attaque en même temps la tour isolée en d1.",
+       "Le roi noir fuit en <span class=\"mv\">Rd8</span> (sur <span class=\"mv\">Rf8</span>, <span class=\"mv\">Df7#</span> serait mat en un coup).",
+       "Tu prends la tour par <span class=\"mv\">Dxd1+</span> ! Il ne reste plus qu'à mater avec roi et dame."
+      ],
+      "marques": [
+       [
+        "d1!"
+       ],
+       [
+        "h5",
+        "e8!",
+        "d1!"
+       ],
+       [
+        "d8",
+        "d1!"
+       ],
+       [
+        "d1",
+        "d8!"
+       ],
+       [
+        "d1"
+       ]
+      ],
+      "fin": "Dès que la tour quitte la protection de son roi, la dame cherche immédiatement une case d'échec qui attaque aussi la tour.",
+      "quiz": [
+       "q-dame-tour-1"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "p",
+      "html": "<strong>Le piège à éviter.</strong> Ne mets jamais ta dame sur la même ligne que ton roi en face de la tour adverse : si ta dame était en e5 derrière ton roi en e6, <span class=\"mv\">Te7+</span> ferait une <strong>enfilade</strong> (échec au roi pour capturer la dame derrière lui) et tu perdrais ta dame."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Pousse le roi et la tour au bord, installe la position de Philidor pour forcer la tour à s'écarter de son roi, puis capture-la par une fourchette de dame."
+     }
+    ]
+   },
+   {
+    "id": "tour-et-fou-contre-tour",
+    "titre": "Tour et fou contre tour",
+    "theme": "a-tour-fou",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Tour et fou contre tour est presque toujours nul, mais les pièges de mat sont nombreux si tu te laisses coincer au bord. Garde ton roi au centre et ta tour active le plus longtemps possible. Si tu es repoussé sur la dernière rangée, utilise la <strong>défense de Cochrane</strong> en clouant le fou adverse, et reste loin du coin dangereux."
+     },
+     {
+      "t": "p",
+      "html": "<strong>Le piège à éviter.</strong> Rester enfermé sur ta dernière rangée, face au roi adverse, quand le fou contrôle tes cases de fuite : la tour adverse arrive sur cette rangée et c'est mat. Sors ton roi du bord dès que tu peux."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Garde ton roi au centre tant que tu le peux. Poussé au bord, cloue le fou avec ta tour (défense de Cochrane) ou défends depuis ta 2e rangée, et fuis toujours le coin dangereux."
+     }
+    ]
+   },
+   {
+    "id": "tour-contre-fou",
+    "titre": "Tour contre fou",
+    "theme": "a-tour-contre-fou",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Tour contre fou est une finale nulle, à une condition très précise : si ton roi est repoussé au bord, dirige-le toujours vers un <strong>coin de la couleur opposée à celle de ton fou</strong>. Dans ce coin-là, la tour ne peut pas te mater sans faire pat. En revanche, entrer dans le coin de la couleur de ton fou fait perdre."
+     },
+     {
+      "t": "pos",
+      "fen": "k7/8/1K1b4/8/8/8/8/2R5 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "c1c8",
+        "g"
+       ],
+       [
+        "d6b8",
+        "v"
+       ]
+      ],
+      "marques": [
+       "a8",
+       "b8"
+      ],
+      "legende": "Le bon coin : ton fou est sur cases noires et ton roi se réfugie en a8 (case claire). Sur <span class=\"mv\">Tc8+</span>, tu interposes <span class=\"mv\">Fb8</span> sur case noire. Si le roi blanc vient ensuite en <span class=\"mv\">Ra6</span>, c'est pat : ton fou est cloué et ton roi n'a plus de case."
+     },
+     {
+      "t": "pos",
+      "fen": "7k/8/6K1/2b5/8/8/8/R7 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "a1a8",
+        "g"
+       ],
+       [
+        "c5f8",
+        "r"
+       ]
+      ],
+      "marques": [
+       "h8!",
+       "f8!"
+      ],
+      "legende": "Le mauvais coin : h8 est une case noire, la même couleur que ton fou ! Les cases voisines (g8 et h7) sont claires, ton fou ne peut pas les couvrir. Après <span class=\"mv\">Ta8+</span>, tu es forcé de jouer <span class=\"mv\">Ff8</span> et <span class=\"mv\">Txf8#</span> est échec et mat."
+     },
+     {
+      "t": "seq",
+      "titre": "Fuir le mauvais coin vers le bon coin",
+      "fen": "6k1/8/8/2b3K1/8/8/8/R7 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "Kg6",
+       "Kf8",
+       "Ra8+",
+       "Ke7"
+      ],
+      "legendes": [
+       "Le roi blanc avance en <span class=\"mv\">Rg6</span> : il menace de te pousser dans le mauvais coin noir h8 et de mater par <span class=\"mv\">Ta8+</span>.",
+       "Le seul coup qui sauve la partie ! Tu fuis le coin noir h8 par <span class=\"mv\">Rf8</span> pour te diriger vers le centre et le bon coin clair a8.",
+       "Les blancs donnent échec en <span class=\"mv\">Ta8+</span> pour essayer de te retenir au bord.",
+       "Tu sors de la 8e rangée par <span class=\"mv\">Re7</span> : ton roi est libre et loin du mauvais coin, la nulle est facile."
+      ],
+      "marques": [
+       [
+        "g6",
+        "h8!"
+       ],
+       [
+        "f8",
+        "a8"
+       ],
+       [
+        "a8",
+        "f8!"
+       ],
+       [
+        "e7"
+       ],
+       [
+        "e7",
+        "c5"
+       ]
+      ],
+      "fin": "En refusant d'aller en h8 (case de ton fou), tu as évité le mat et libéré ton roi.",
+      "quiz": [
+       "q-tour-contre-fou-1"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "p",
+      "html": "<strong>Le piège à éviter.</strong> Reculer dans le coin de la couleur de ton fou (ici <span class=\"mv\">Rh8</span> perd en deux coups), ou laisser ton fou trop près du roi adverse : il risquerait d'être attaqué par une fourchette ou un clouage."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Contre une tour, va toujours vers un coin de la couleur opposée à ton fou : la tour ne peut pas y mater sans pat. Garde aussi ton fou à bonne distance du roi adverse."
+     }
+    ]
+   },
+   {
+    "id": "tour-contre-cavalier",
+    "titre": "Tour contre cavalier",
+    "theme": "a-tour-contre-cavalier",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Tour contre cavalier est aussi une finale nulle si tu respectes deux règles simples : <strong>garde ton cavalier près de ton roi</strong> et <strong>évite les bords et surtout les coins</strong>. Collé à son roi au centre, le cavalier dispose de plein de cases de saut et ne craint rien ; séparé ou poussé dans un coin, il se fait vite enfermer."
+     },
+     {
+      "t": "pos",
+      "fen": "8/8/4k3/4n3/8/4K3/8/3R4 b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "e5c6",
+        "v"
+       ],
+       [
+        "e5f7",
+        "v"
+       ]
+      ],
+      "marques": [
+       "e6",
+       "e5"
+      ],
+      "legende": "La bonne défense : ton cavalier en e5 reste collé à ton roi en e6, au centre de l'échiquier. Si la tour l'attaque, il bondit tranquillement vers <span class=\"mv\">Cc6</span> ou <span class=\"mv\">Cf7</span> en restant protégé par son roi."
+     },
+     {
+      "t": "pos",
+      "fen": "n7/8/2K2k2/8/8/8/8/1R6 b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "a8b6",
+        "r"
+       ],
+       [
+        "a8c7",
+        "r"
+       ],
+       [
+        "b1a1",
+        "g"
+       ]
+      ],
+      "marques": [
+       "a8!",
+       "c6",
+       "f6"
+      ],
+      "legende": "Le piège mortel : ton cavalier en a8 est séparé de ton roi (en f6) et coincé dans le coin. Ses deux seules cases de sortie (b6 et c7) sont tenues par le roi blanc : au coup suivant, <span class=\"mv\">Ta1</span> le capture !"
+     },
+     {
+      "t": "seq",
+      "titre": "Ramener le cavalier auprès de son roi",
+      "fen": "8/n7/5k2/2K5/8/8/8/3R4 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "Ra1",
+       "Nc8",
+       "Ra8",
+       "Ne7"
+      ],
+      "legendes": [
+       "Ton cavalier en a7 s'est trop éloigné de ton roi en f6 : la tour blanche l'attaque par <span class=\"mv\">Ta1</span> pour essayer de le piéger au bord.",
+       "Le seul coup qui sauve le cavalier ! <span class=\"mv\">Cb5</span> et <span class=\"mv\">Cc6</span> se feraient manger par le roi blanc en c5 ; il faut reculer en <span class=\"mv\">Cc8</span>.",
+       "La tour blanche insiste par <span class=\"mv\">Ta8</span> et attaque de nouveau ton cavalier sur le bord.",
+       "Le seul coup sûr : <span class=\"mv\">Ce7</span> ! Ton cavalier échappe au piège et retrouve aussitôt la protection de ton roi en f6. La nulle est assurée."
+      ],
+      "marques": [
+       [
+        "a1",
+        "a7!"
+       ],
+       [
+        "c8",
+        "c5"
+       ],
+       [
+        "a8",
+        "c8!"
+       ],
+       [
+        "e7",
+        "f6"
+       ],
+       [
+        "e7",
+        "f6"
+       ]
+      ],
+      "fin": "Dès que le cavalier retrouve son roi loin des coins, la tour blanche ne peut plus le piéger.",
+      "quiz": [
+       "q-tour-contre-cavalier-1"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "p",
+      "html": "<strong>Le piège à éviter.</strong> Laisser ton cavalier partir loin de ton roi ou reculer dans un coin : dans un coin, un cavalier n'a plus que deux cases de sortie, et le roi adverse suffit à les contrôler toutes les deux."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Contre une tour, garde toujours ton cavalier près de ton roi et reste vers le centre. Séparés ou dans un coin, le cavalier se fait piéger."
+     }
+    ]
+   }
+  ],
+  "variantes": {},
+  "quiz": [
+   {
+    "id": "q-dame-pion-1",
+    "titre": "Défendre avec le pion du fou : le piège du pat",
+    "fen": "8/8/8/8/8/2Q3K1/2p5/1k6 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Qb3+",
+     "Ka1",
+     "Kf3",
+     "c1=Q"
+    ],
+    "legendes": [
+     "Les blancs donnent échec en b3 pour te pousser devant ton pion du fou en c2.",
+     "Le seul coup qui annule ! En allant dans le coin <span class=\"mv\">Ra1</span>, tu laisses ton pion c2 sans défense : si les blancs le prennent par <span class=\"mv\">Dxc2</span>, ton roi n'a plus de case, c'est pat !",
+     "Les blancs ne peuvent pas prendre en c2 ; ils essaient d'approcher leur roi par <span class=\"mv\">Rf3</span>.",
+     "Tu n'as plus qu'à faire dame par <span class=\"mv\">c1=D</span> ! Dame contre dame, la partie est nulle."
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   },
+   {
+    "id": "q-mauvais-fou-1",
+    "titre": "Foncer dans le coin avant d'être coupé",
+    "fen": "3k4/8/8/8/P4B2/4K3/8/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Kd4",
+     "Kc8",
+     "Kc5",
+     "Kb7"
+    ],
+    "legendes": [
+     "Le roi blanc accourt vers b6 pour te couper la route du coin a8. Son fou en f4 contrôle déjà c7 et b8.",
+     "Le seul coup qui sauve la partie ! Tu cours droit vers le coin par <span class=\"mv\">Rc8</span> pour passer par la case claire b7, hors de portée du fou de cases noires.",
+     "Les blancs tentent encore de te fermer la porte par <span class=\"mv\">Rc5</span>, menaçant <span class=\"mv\">Rb6</span>.",
+     "Seul coup encore : tu passes par <span class=\"mv\">Rb7</span> ! Au coup suivant ton roi entre en a8 ou en a7, la nulle est assurée."
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   },
+   {
+    "id": "q-cavalier-pion-1",
+    "titre": "Arrêter le pion de la tour par une fourchette",
+    "fen": "8/6K1/7P/6n1/8/8/k7/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Kg6",
+     "Ne6",
+     "h7",
+     "Nf8+",
+     "Kf7",
+     "Nxh7"
+    ],
+    "legendes": [
+     "Ton cavalier en g5 tenait la case h7 devant le pion. Le roi blanc vient le chasser par <span class=\"mv\">Rg6</span>.",
+     "Le seul saut qui sauve la partie ! De e6, ton cavalier vise la case f8 pour attaquer à la fois le roi et le pion quand il avancera.",
+     "Les blancs poussent <span class=\"mv\">h7</span>, menaçant de faire dame au coup suivant.",
+     "La <strong>fourchette</strong> (une pièce qui attaque deux cibles en même temps) : <span class=\"mv\">Cf8+</span> donne échec au roi en g6 et attaque le pion h7.",
+     "Le roi blanc doit répondre à l'échec et attaque ton cavalier par <span class=\"mv\">Rf7</span>.",
+     "Tu captures le dernier pion par <span class=\"mv\">Cxh7</span>. Il ne reste plus qu'un cavalier contre un roi seul : la partie est nulle !"
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   },
+   {
+    "id": "q-dame-tour-1",
+    "titre": "Fin de Philidor : punir la tour séparée",
+    "fen": "4k3/3r4/4K3/5Q2/8/8/8/8 b - - 0 1",
+    "debut": [],
+    "coups": [
+     "Rd1",
+     "Qh5+",
+     "Kd8",
+     "Qxd1+"
+    ],
+    "legendes": [
+     "Dans la position de Philidor, les noirs doivent jouer, et tout coup perd : ici la tour s'éloigne en <span class=\"mv\">Td1</span> (sur <span class=\"mv\">Td8</span>, <span class=\"mv\">Df7#</span> est mat).",
+     "La fourchette ! <span class=\"mv\">Dh5+</span> donne échec au roi en e8 et attaque en même temps la tour isolée en d1.",
+     "Le roi noir fuit en <span class=\"mv\">Rd8</span> (sur <span class=\"mv\">Rf8</span>, <span class=\"mv\">Df7#</span> serait mat en un coup).",
+     "Tu prends la tour par <span class=\"mv\">Dxd1+</span> ! Il ne reste plus qu'à mater avec roi et dame."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     null,
+     [
+      "f5e5",
+      "f5b5",
+      "f5a5"
+     ],
+     null,
+     null
+    ]
+   },
+   {
+    "id": "q-tour-contre-fou-1",
+    "titre": "Fuir le mauvais coin vers le bon coin",
+    "fen": "6k1/8/8/2b3K1/8/8/8/R7 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Kg6",
+     "Kf8",
+     "Ra8+",
+     "Ke7"
+    ],
+    "legendes": [
+     "Le roi blanc avance en <span class=\"mv\">Rg6</span> : il menace de te pousser dans le mauvais coin noir h8 et de mater par <span class=\"mv\">Ta8+</span>.",
+     "Le seul coup qui sauve la partie ! Tu fuis le coin noir h8 par <span class=\"mv\">Rf8</span> pour te diriger vers le centre et le bon coin clair a8.",
+     "Les blancs donnent échec en <span class=\"mv\">Ta8+</span> pour essayer de te retenir au bord.",
+     "Tu sors de la 8e rangée par <span class=\"mv\">Re7</span> : ton roi est libre et loin du mauvais coin, la nulle est facile."
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   },
+   {
+    "id": "q-tour-contre-cavalier-1",
+    "titre": "Ramener le cavalier auprès de son roi",
+    "fen": "8/n7/5k2/2K5/8/8/8/3R4 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Ra1",
+     "Nc8",
+     "Ra8",
+     "Ne7"
+    ],
+    "legendes": [
+     "Ton cavalier en a7 s'est trop éloigné de ton roi en f6 : la tour blanche l'attaque par <span class=\"mv\">Ta1</span> pour essayer de le piéger au bord.",
+     "Le seul coup qui sauve le cavalier ! <span class=\"mv\">Cb5</span> et <span class=\"mv\">Cc6</span> se feraient manger par le roi blanc en c5 ; il faut reculer en <span class=\"mv\">Cc8</span>.",
+     "La tour blanche insiste par <span class=\"mv\">Ta8</span> et attaque de nouveau ton cavalier sur le bord.",
+     "Le seul coup sûr : <span class=\"mv\">Ce7</span> ! Ton cavalier échappe au piège et retrouve aussitôt la protection de ton roi en f6. La nulle est assurée."
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   }
+  ]
  }
 ];
