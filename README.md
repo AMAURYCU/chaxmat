@@ -16,7 +16,8 @@ Everything runs on your computer: no account, no remote server, no ads.
 
 - **Import and analysis**: your chess.com and Lichess games, analysed move by move with Stockfish
   (WebAssembly, in the browser). You get your blunders, the pieces you left hanging, the
-  threats you handled and your accuracy.
+  threats you handled and your accuracy. The import can start by itself when you open
+  the app.
 - **Daily indicators**, compared with your starting point and with your form over the
   last 30 days.
 - **Game review**: every move explained in words (capture, double attack, pin…), with
@@ -34,7 +35,9 @@ Everything runs on your computer: no account, no remote server, no ads.
   leaves you a chance to find, with a level per motif; ask for endgames and it trades
   down. The bot plays like a human of your rating: its moves come from Maia3, a neural
   network trained on millions of human games, running inside the app; Stockfish looks
-  after tactical chances, resigning and stalemates. It may resign.
+  after tactical chances, resigning and stalemates. It may resign. An interrupted game
+  resumes when you reopen the app; you can take back your move, step through the moves
+  during the game, see the material each side has taken and ask for a rematch.
 - **Personal bot**: it fetches all your games, learns your opponents’ opening book and
   finds the Maia3 level that best predicts their moves. It does the same with your own
   moves: the **mirror bot** plays like you. A few minutes, without Stockfish; later
@@ -44,7 +47,10 @@ Everything runs on your computer: no account, no remote server, no ads.
   7 pieces…), each a non-trivial random position to win or to hold against perfect
   play from the Lichess tablebases, or against Stockfish alone when offline. A move
   that throws away the win or the draw is flagged at once, with a level per theme.
-- **Progress** day by day and one Elo curve per site.
+- **Progress** day by day, filtered by time control (blitz, rapid…) and by site, with one
+  Elo curve per time control and site.
+- **Today's session**: about fifteen exercises picked from your opening mistakes and your
+  most useful blunders (recent, costly, and of the kind you keep making).
 - **Level setting** (beginner, intermediate, advanced), which adjusts how games are
   judged.
 - **Two languages**, English and French, lessons included: the `FR · EN` menu at the top

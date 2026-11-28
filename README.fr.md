@@ -17,7 +17,8 @@ Tout tourne sur ta machine : il n'y a ni compte, ni serveur distant, ni publicit
 
 - **Import et analyse** : tes parties chess.com et Lichess, analysées coup par coup avec Stockfish
   (en WebAssembly, dans le navigateur). Tu obtiens tes gaffes, tes pièces laissées en
-  prise, les menaces que tu as gérées et ta précision.
+  prise, les menaces que tu as gérées et ta précision. L'import peut se lancer tout seul
+  à l'ouverture de l'appli.
 - **Indicateurs du jour**, comparés à ton point de départ et à ta forme des 30 derniers
   jours.
 - **Bilan de partie** : chaque coup expliqué en mots (prise, double attaque, clouage…),
@@ -36,7 +37,9 @@ Tout tourne sur ta machine : il n'y a ni compte, ni serveur distant, ni publicit
   niveau par motif ; demande les finales : il échange les pièces. Le bot joue comme
   un humain de ton Elo : ses coups viennent de Maia3, un réseau de neurones appris sur
   des millions de parties humaines, qui tourne dans l'appli ; Stockfish veille aux
-  occasions tactiques, à l'abandon et aux pats. Il peut abandonner.
+  occasions tactiques, à l'abandon et aux pats. Il peut abandonner. Une partie
+  interrompue se reprend à la réouverture ; tu peux reprendre ton coup, revoir les coups
+  en cours de partie, voir le matériel pris par chaque camp et demander ta revanche.
 - **Bot personnalisé** : il récupère toutes tes parties, apprend le livre d'ouvertures
   de tes adversaires et cherche le niveau de Maia3 qui prévoit le mieux leurs coups.
   Il fait de même avec tes coups à toi : le **bot miroir** joue comme toi. Quelques
@@ -47,7 +50,11 @@ Tout tourne sur ta machine : il n'y a ni compte, ni serveur distant, ni publicit
   contre le jeu parfait des tables de finales de Lichess, ou contre Stockfish seul hors
   connexion. Un coup qui laisse filer le gain ou la nulle est signalé tout de suite,
   avec un niveau par thème.
-- **Progression** jour par jour et une courbe Elo par site.
+- **Progression** jour par jour, filtrable par cadence (blitz, rapide…) et par site, avec
+  une courbe Elo par cadence et par site.
+- **Ma séance du jour** : une quinzaine d'exercices choisis parmi tes erreurs
+  d'ouverture et tes gaffes les plus utiles (récentes, chères, et du genre que tu
+  refais souvent).
 - **Réglage de niveau** (débutant, intermédiaire, confirmé), qui ajuste le jugement des
   parties.
 - **Deux langues**, français et anglais, leçons comprises : le menu `FR · EN` en haut de
