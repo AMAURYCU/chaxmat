@@ -33,6 +33,7 @@ const REGLAGES = Object.freeze({
   NOUVEL_ESSAI_MS: 10000,         // serveur injoignable : nouvel essai
   PAUSE_NOUVEAU_DEPART_J: 60,     // au-delà, la référence de départ repart de la reprise
   FENETRE_REFERENCE_J: 30,        // la référence de départ : tes 30 premiers jours
+  DELAI_IMPORT_AUTO_MS: 6 * 3600 * 1000, // au-delà de 6 h, l'import se lance à l'ouverture
 });
 /* valeurs des pièces, seuil d'« une pièce » en prise, échanges : tactique.js */
 const { VAL, SEUIL_PIECE, seeGain, enPrise } = Tactique;
@@ -328,7 +329,42 @@ function rejouer(sans, pendule) {
   return coups;
 }
 /* site d'une partie : chess.com pour toutes celles importées avant Lichess */
+const NOMS_SITES = { chesscom: 'chess.com', lichess: 'Lichess' };
 const siteDe = (p) => p.site || (/lichess\.org/.test(p.url || '') ? 'lichess' : 'chesscom');
+
+/* Cadence d'une partie : 'bullet', 'blitz', 'rapide' ou 'classique'.
+   On conserve celle annoncée par le site à l'import ; pour les parties déjà
+   stockées avant ce champ, on la déduit de base + 40 × incrément (chess.com
+   classe le 30 min en rapide, d'où le seuil à 3 600 s). */
+const CADENCES = ['bullet', 'blitz', 'rapide', 'classique'];
+const CADENCES_SITE = {
+  ultrabullet: 'bullet', bullet: 'bullet', blitz: 'blitz',
+  rapid: 'rapide', rapide: 'rapide',
+  classical: 'classique', classique: 'classique', daily: 'classique',
+};
+function normaliserCadence(v) {
+  if (!v) return null;
+  return CADENCES_SITE[String(v).toLowerCase()] || null;
+}
+function cadenceDe(p) {
+  if (!p) return 'rapide';
+  const explicite = normaliserCadence(p.cadence);
+  if (explicite) return explicite;
+  const base = typeof p.base === 'number' ? p.base : 600;
+  const inc = typeof p.inc === 'number' ? p.inc : 0;
+  const duree = base + 40 * inc;
+  if (duree < 180) return 'bullet';
+  if (duree < 600) return 'blitz';
+  if (duree < 3600) return 'rapide';
+  return 'classique';
+}
+/* Clés en minuscules dans i18n : « Rapide » avec majuscule désigne déjà la
+   vitesse d'analyse du moteur (« Fast » en anglais), pas la cadence (« Rapid »). */
+function nomCadence(c) {
+  const s = { bullet: tx('bullet'), blitz: tx('blitz'), rapide: tx('rapide'), classique: tx('classique') }[c] || c;
+  return s ? s[0].toUpperCase() + s.slice(1) : '';
+}
+
 function lirePgn(g, pseudo) {
   const c = new Chess();
   try { c.loadPgn(g.pgn); } catch (e) { return null; }
@@ -344,16 +380,21 @@ function lirePgn(g, pseudo) {
   }));
   const res = g.white.result === 'win' ? '1-0' : (g.black.result === 'win' ? '0-1' : '1/2-1/2');
   const score = res === '1/2-1/2' ? .5 : ((res === '1-0') === blanc ? 1 : 0);
-  const base = parseInt((g.time_control || '600').split('+')[0], 10) || 600;
-  return {
+  const tc = String(g.time_control || '600').split('+');
+  const base = parseInt(tc[0], 10) || 600;
+  const inc = parseInt(tc[1], 10) || 0;
+  const cadence = normaliserCadence(g.time_class);
+  const partie = {
     url: g.url, date: Rep.jourLocal(g.end_time * 1000),
     fin: g.end_time, couleur: moi, score, resultat: res,
     adversaire: blanc ? g.black.username : g.white.username,
     elo: blanc ? g.white.rating : g.black.rating,
     eloAdv: blanc ? g.black.rating : g.white.rating,
     termination: (g.pgn.match(/\[Termination "([^"]+)"\]/) || [, ''])[1],
-    base, coups,
+    base, inc, coups,
   };
+  if (cadence) partie.cadence = cadence;
+  return partie;
 }
 /* Une partie Lichess (export ndjson). Les pendules viennent du tableau
    `clocks` (centièmes de seconde, une valeur par demi-coup), plus précis que
@@ -371,13 +412,17 @@ function lireLichess(g, pseudo) {
   const score = res === '1/2-1/2' ? .5 : ((res === '1-0') === blanc ? 1 : 0);
   const apres = (j) => (typeof j.rating === 'number' ? j.rating + (j.ratingDiff || 0) : null);
   const lui = blanc ? N : W;
-  return {
+  const inc = (g.clock && typeof g.clock.increment === 'number') ? g.clock.increment : 0;
+  const cadence = normaliserCadence(g.speed);
+  const partie = {
     site: 'lichess', url: 'https://lichess.org/' + g.id, date: Rep.jourLocal(g.lastMoveAt),
     fin: Math.round(g.lastMoveAt / 1000), couleur: moi, score, resultat: res,
     adversaire: (lui.user && lui.user.name) || tx('Anonyme'),
     elo: apres(blanc ? W : N), eloAdv: apres(lui),
-    termination: g.status || '', base: (g.clock && g.clock.initial) || 600, coups,
+    termination: g.status || '', base: (g.clock && g.clock.initial) || 600, inc, coups,
   };
+  if (cadence) partie.cadence = cadence;
+  return partie;
 }
 
 /* Un pseudo rempli doit exister : sinon on n'importe rien et on dit lequel
@@ -590,6 +635,8 @@ function compacter(p) {
     },
   };
   if (p.site) c.site = p.site;
+  if (p.cadence) c.cadence = p.cadence;
+  if (typeof p.inc === 'number') c.inc = p.inc;
   if (p.moteur) c.moteur = p.moteur;
   return c;
 }
@@ -900,15 +947,16 @@ class Plateau {
 /* Moyenne des 30 derniers jours de jeu, recalculée à chaque import.
    `avant` (optionnel) exclut ce jour-là et tout ce qui le suit, pour qu'une
    journée ne soit jamais comparée à une fenêtre qui la contient. */
-function refGlissante(avant) {
+function refGlissante(avant, joursObj) {
+  const source = joursObj || S.d.jours;
   const fin = avant ? new Date(avant + 'T00:00:00') : new Date();
   const debut = new Date(fin); debut.setDate(debut.getDate() - 30);
-  const jours = Object.entries(S.d.jours)
+  const jours = Object.entries(source)
     .filter(([d]) => {
       const t = new Date(d + 'T00:00:00');
       return t >= debut && (avant ? t < fin : t <= fin);
     })
-    .map(([d, j]) => j);
+    .map(([, j]) => j);
   return moyenneJours(jours, 2, 4);
 }
 
@@ -920,13 +968,14 @@ function refGlissante(avant) {
 /* Numéro du jour d'une date AAAA-MM-JJ, compté en UTC : sans heure locale,
    le passage à l'heure d'été ne fait plus d'une fenêtre de 30 jours une de 31. */
 const numJour = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5;
-function refDepart() {
-  const dates = Object.keys(S.d.jours).sort();
+function refDepart(joursObj) {
+  const source = joursObj || S.d.jours;
+  const dates = Object.keys(source).sort();
   if (!dates.length) return null;
   let debut = dates[0];
   for (let i = 1; i < dates.length; i++) if (numJour(dates[i]) - numJour(dates[i - 1]) > REGLAGES.PAUSE_NOUVEAU_DEPART_J) debut = dates[i];
   const d0 = numJour(debut), fin = d0 + REGLAGES.FENETRE_REFERENCE_J;
-  const jours = Object.entries(S.d.jours).filter(([d]) => numJour(d) >= d0 && numJour(d) < fin).map(([, j]) => j);
+  const jours = Object.entries(source).filter(([d]) => numJour(d) >= d0 && numJour(d) < fin).map(([, j]) => j);
   return moyenneJours(jours, 1, 1);
 }
 
@@ -1015,67 +1064,168 @@ function joursJoues() {
 const libelleJour = (d) => new Date(d + 'T12:00:00')
   .toLocaleDateString(I18N.locale, { weekday: 'long', day: 'numeric', month: 'long' });
 
+/* ---------- filtre commun cadence / site (Aujourd'hui et Progression) ---------- */
+function filtreStats() {
+  const f = (S.d.reglages && S.d.reglages.filtreStats) || {};
+  return {
+    cadence: CADENCES.includes(f.cadence) ? f.cadence : null,
+    site: (f.site === 'chesscom' || f.site === 'lichess') ? f.site : null,
+  };
+}
+function regleFiltreStats(patch) {
+  S.d.reglages.filtreStats = Object.assign(filtreStats(), patch);
+  sauver();
+  const ouvert = ($('nav button[data-onglet][aria-selected="true"]') || { dataset: {} }).dataset.onglet;
+  if (ouvert === 'progression') vueProgression();
+  else if (S.dernierJour) vueJour(S.dernierJour);
+}
+function partiesFiltrees(filtre) {
+  const f = filtre || filtreStats();
+  return Object.values(S.d.parties).filter(p =>
+    (!f.cadence || cadenceDe(p) === f.cadence) && (!f.site || siteDe(p) === f.site));
+}
+/* Agrégats quotidiens sur les parties filtrées : sans filtre, on réutilise
+   directement S.d.jours pour garder le même coût et la même compatibilité. */
+function joursFiltres(filtre, liste) {
+  const f = filtre || filtreStats();
+  if (!f.cadence && !f.site) return S.d.jours;
+  const parJour = new Map();
+  for (const p of (liste || partiesFiltrees(f))) {
+    if (!parJour.has(p.date)) parJour.set(p.date, []);
+    parJour.get(p.date).push(p);
+  }
+  const out = {};
+  for (const [d, ps] of parJour.entries()) {
+    const j = resumerJour(ps);
+    if (j) out[d] = j;
+  }
+  return out;
+}
+function barreFiltresStats() {
+  const toutes = Object.values(S.d.parties);
+  const f = filtreStats();
+  const box = el('div', { class: 'filtres-stats' });
+  if (!toutes.length) return box;
+
+  const parCad = { bullet: 0, blitz: 0, rapide: 0, classique: 0 };
+  const parSite = { chesscom: 0, lichess: 0 };
+  for (const p of toutes) {
+    parCad[cadenceDe(p)] = (parCad[cadenceDe(p)] || 0) + 1;
+    const st = siteDe(p);
+    parSite[st] = (parSite[st] || 0) + 1;
+  }
+
+  const cads = CADENCES.filter(c => parCad[c] > 0 || f.cadence === c);
+  box.append(el('div', { class: 'filtre-ligne', role: 'group', 'aria-label': tx('Filtrer par cadence') },
+    el('button', {
+      type: 'button', class: 'b g filtre-btn' + (!f.cadence ? ' actif' : ''),
+      'aria-pressed': String(!f.cadence), 'data-cadence': '',
+      onclick: () => regleFiltreStats({ cadence: null }),
+    }, tx('Toutes')),
+    ...cads.map(c => el('button', {
+      type: 'button', class: 'b g filtre-btn' + (f.cadence === c ? ' actif' : ''),
+      'aria-pressed': String(f.cadence === c), 'data-cadence': c,
+      onclick: () => regleFiltreStats({ cadence: c }),
+    }, `${nomCadence(c)} (${parCad[c]})`))));
+
+  const sites = ['chesscom', 'lichess'].filter(st => parSite[st] > 0 || f.site === st);
+  if (sites.length > 1 || f.site) {
+    box.append(el('div', { class: 'filtre-ligne', role: 'group', 'aria-label': tx('Filtrer par site') },
+      el('button', {
+        type: 'button', class: 'b g filtre-btn' + (!f.site ? ' actif' : ''),
+        'aria-pressed': String(!f.site), 'data-site': '',
+        onclick: () => regleFiltreStats({ site: null }),
+      }, tx('Tous les sites')),
+      ...sites.map(st => el('button', {
+        type: 'button', class: 'b g filtre-btn' + (f.site === st ? ' actif' : ''),
+        'aria-pressed': String(f.site === st), 'data-site': st,
+        onclick: () => regleFiltreStats({ site: st }),
+      }, `${NOMS_SITES[st]} (${parSite[st]})`))));
+  }
+  return box;
+}
+
 function vueJour(dateISO) {
   S.dernierJour = dateISO;
-  const parties = Object.values(S.d.parties).filter(p => p.date === dateISO);
+  const partiesJour = Object.values(S.d.parties).filter(p => p.date === dateISO);
   const tousJours = joursJoues();
   if (typeof majResumeCollection === 'function') majResumeCollection();
   if (!tousJours.length) { $('#jour-vide').hidden = false; $('#jour-contenu').hidden = true; return; }
-  if (!parties.length) { return vueJour(tousJours[0]); }
+  if (!partiesJour.length) { return vueJour(tousJours[0]); }
   $('#jour-vide').hidden = true; $('#jour-contenu').hidden = false;
   $('#titre-jour').textContent = tx('Tes parties');
-  /* Les tuiles ne portent que sur un jour : on dit lequel. Le jour affiché
-     est le dernier où tu as joué, pas forcément aujourd'hui. */
-  $('#titre-indicateurs').textContent = dateISO === aujourdhui()
-    ? tx('Ta journée d’aujourd’hui ({0})', [libelleJour(dateISO)])
-    : tx('Ton dernier jour joué\u00a0: {0}', [libelleJour(dateISO)]);
 
-  const n = parties.length;
-  const V = parties.filter(p => p.score === 1).length, N = parties.filter(p => p.score === .5).length;
-  const somme = (f) => parties.reduce((a, p) => a + (f(p) || 0), 0);
-  const coupsTotal = parties.reduce((a, p) => a + nbCoupsDe(p), 0);
-  const tempsCoup = coupsTotal ? somme(p => p.stat.tempsUtilise) / coupsTotal : null;
-  const men = somme(p => p.stat.menaces), menOk = somme(p => p.stat.menacesOk);
-  const gr = somme(p => p.stat.gratuites), grOk = somme(p => p.stat.gratuitesPrises);
-  const roques = parties.filter(p => p.stat.roque !== null).length;
-  const avecMoteur = parties.filter(p => p.moteur);
-  const cpl = avecMoteur.length
-    ? Math.round(avecMoteur.reduce((a, p) => a + p.moteur.cpl * p.moteur.nbCoups, 0)
-      / avecMoteur.reduce((a, p) => a + p.moteur.nbCoups, 0)) : null;
-  const gaffes = avecMoteur.reduce((a, p) => a + gaffesRetenues(p).length, 0);
+  const zf = $('#jour-filtres');
+  if (zf) { zf.innerHTML = ''; zf.append(barreFiltresStats()); }
 
-  const cmp = (val, ref, sensInverse) => {
-    if (val === null || val === undefined) return '';
-    const mieux = sensInverse ? val < ref : val > ref;
-    return mieux ? 'up' : 'down';
-  };
-  const R = refGlissante(dateISO);
-  const D = refDepart() || {};
-  const pc = (x) => x === null || x === undefined ? null : tx('{0} %', [Math.round(x * 100)]);
-  const ou = (x, f) => x === null || x === undefined ? '—' : f(x);
-  const virg = (x) => x.toFixed(2).replace('.', I18N.dec);
-  const cmpD = (val, ref, inv) => ref === null || ref === undefined ? '' : cmp(val, ref, inv);
+  const filtre = filtreStats();
+  const toutesFiltrees = partiesFiltrees(filtre);
   const g = $('#indicateurs'); g.innerHTML = '';
-  g.append(
-    statTuile(tx('Parties'), tx('{0}V {1}N {2}D', [V, N, n - V - N]), tx('{0} partie(s), Elo adverse {1}', [n, (() => { const e = parties.filter(p => p.eloAdv).map(p => p.eloAdv); return e.length ? Math.round(e.reduce((a, b) => a + b, 0) / e.length) : '?'; })()])),
-    statTuile(tx('Temps par coup'), tempsCoup === null ? '—' : secs(tempsCoup),
-      reperes(ou(D.tempsCoup, secs), R && R.tempsCoup ? secs(R.tempsCoup) : null),
-      tempsCoup === null ? '' : cmpD(tempsCoup, D.tempsCoup)),
-    statTuile(tx('Gaffes / partie'), avecMoteur.length ? virg(gaffes / avecMoteur.length) : '—',
-      reperes(ou(D.gaffes, virg), R && R.gaffes !== null ? virg(R.gaffes) : null),
-      avecMoteur.length ? cmpD(gaffes / avecMoteur.length, D.gaffes, true) : ''),
-    statTuile(tx('Perte moyenne'), cpl === null ? '—' : cpl + ' cp',
-      reperes(ou(D.cpl, x => x + ' cp'), R && R.cpl !== null ? R.cpl + ' cp' : null),
-      cpl === null ? '' : cmpD(cpl, D.cpl, true)),
-    statTuile(tx('Menaces gérées'), men ? tx('{0} %', [Math.round(100 * menOk / men)]) : '—',
-      `${menOk}/${men} · ` + reperes(ou(D.menaces, pc), R ? pc(R.menaces) : null),
-      men ? cmpD(menOk / men, D.menaces) : ''),
-    statTuile(tx('Pièces gratuites'), gr ? tx('{0} %', [Math.round(100 * grOk / gr)]) : '—',
-      `${grOk}/${gr} · ` + reperes(ou(D.gratuites, pc), R ? pc(R.gratuites) : null),
-      gr ? cmpD(grOk / gr, D.gratuites) : ''),
-    statTuile(tx('Roque'), `${roques}/${n}`,
-      reperes(ou(D.roque, pc), R ? pc(R.roque) : null), cmpD(roques / n, D.roque)),
-  );
+  const fv = $('#jour-filtre-vide');
+  if (!toutesFiltrees.length) {
+    $('#titre-indicateurs').hidden = true;
+    g.hidden = true;
+    if (fv) fv.hidden = false;
+  } else {
+    $('#titre-indicateurs').hidden = false;
+    g.hidden = false;
+    if (fv) fv.hidden = true;
+    const joursMap = joursFiltres(filtre, toutesFiltrees);
+    const datesFiltrees = Object.keys(joursMap).sort().reverse();
+    const jourStats = joursMap[dateISO] ? dateISO : datesFiltrees[0];
+    /* Les tuiles ne portent que sur un jour : on dit lequel. Le jour affiché
+       est le dernier où tu as joué dans ce filtre, pas forcément aujourd'hui. */
+    $('#titre-indicateurs').textContent = jourStats === aujourdhui()
+      ? tx('Ta journée d’aujourd’hui ({0})', [libelleJour(jourStats)])
+      : tx('Ton dernier jour joué\u00a0: {0}', [libelleJour(jourStats)]);
+
+    const parties = toutesFiltrees.filter(p => p.date === jourStats);
+    const n = parties.length;
+    const V = parties.filter(p => p.score === 1).length, N = parties.filter(p => p.score === .5).length;
+    const somme = (f) => parties.reduce((a, p) => a + (f(p) || 0), 0);
+    const coupsTotal = parties.reduce((a, p) => a + nbCoupsDe(p), 0);
+    const tempsCoup = coupsTotal ? somme(p => p.stat.tempsUtilise) / coupsTotal : null;
+    const men = somme(p => p.stat.menaces), menOk = somme(p => p.stat.menacesOk);
+    const gr = somme(p => p.stat.gratuites), grOk = somme(p => p.stat.gratuitesPrises);
+    const roques = parties.filter(p => p.stat.roque !== null).length;
+    const avecMoteur = parties.filter(p => p.moteur);
+    const coupsMoteur = avecMoteur.reduce((a, p) => a + p.moteur.nbCoups, 0);
+    const cpl = avecMoteur.length && coupsMoteur
+      ? Math.round(avecMoteur.reduce((a, p) => a + p.moteur.cpl * p.moteur.nbCoups, 0) / coupsMoteur) : null;
+    const gaffes = avecMoteur.reduce((a, p) => a + gaffesRetenues(p).length, 0);
+
+    const cmp = (val, ref, sensInverse) => {
+      if (val === null || val === undefined) return '';
+      const mieux = sensInverse ? val < ref : val > ref;
+      return mieux ? 'up' : 'down';
+    };
+    const R = refGlissante(jourStats, joursMap);
+    const D = refDepart(joursMap) || {};
+    const pc = (x) => x === null || x === undefined ? null : tx('{0} %', [Math.round(x * 100)]);
+    const ou = (x, f) => x === null || x === undefined ? '—' : f(x);
+    const virg = (x) => x.toFixed(2).replace('.', I18N.dec);
+    const cmpD = (val, ref, inv) => ref === null || ref === undefined ? '' : cmp(val, ref, inv);
+    g.append(
+      statTuile(tx('Parties'), tx('{0}V {1}N {2}D', [V, N, n - V - N]), tx('{0} partie(s), Elo adverse {1}', [n, (() => { const e = parties.filter(p => p.eloAdv).map(p => p.eloAdv); return e.length ? Math.round(e.reduce((a, b) => a + b, 0) / e.length) : '?'; })()])),
+      statTuile(tx('Temps par coup'), tempsCoup === null ? '—' : secs(tempsCoup),
+        reperes(ou(D.tempsCoup, secs), R && R.tempsCoup ? secs(R.tempsCoup) : null),
+        tempsCoup === null ? '' : cmpD(tempsCoup, D.tempsCoup)),
+      statTuile(tx('Gaffes / partie'), avecMoteur.length ? virg(gaffes / avecMoteur.length) : '—',
+        reperes(ou(D.gaffes, virg), R && R.gaffes !== null ? virg(R.gaffes) : null),
+        avecMoteur.length ? cmpD(gaffes / avecMoteur.length, D.gaffes, true) : ''),
+      statTuile(tx('Perte moyenne'), cpl === null ? '—' : cpl + ' cp',
+        reperes(ou(D.cpl, x => x + ' cp'), R && R.cpl !== null ? R.cpl + ' cp' : null),
+        cpl === null ? '' : cmpD(cpl, D.cpl, true)),
+      statTuile(tx('Menaces gérées'), men ? tx('{0} %', [Math.round(100 * menOk / men)]) : '—',
+        `${menOk}/${men} · ` + reperes(ou(D.menaces, pc), R ? pc(R.menaces) : null),
+        men ? cmpD(menOk / men, D.menaces) : ''),
+      statTuile(tx('Pièces gratuites'), gr ? tx('{0} %', [Math.round(100 * grOk / gr)]) : '—',
+        `${grOk}/${gr} · ` + reperes(ou(D.gratuites, pc), R ? pc(R.gratuites) : null),
+        gr ? cmpD(grOk / gr, D.gratuites) : ''),
+      statTuile(tx('Roque'), `${roques}/${n}`,
+        reperes(ou(D.roque, pc), R ? pc(R.roque) : null), cmpD(roques / n, D.roque)),
+    );
+  }
 
   /* la liste des parties couvre les N derniers jours joués, pas seulement celui
      des indicateurs ci-dessus */
@@ -1180,6 +1330,29 @@ function dureeTexte(min) {
   const m = Math.max(1, Math.round(min));
   return m < 60 ? tx('{0} min', [m]) : tx('{0} h {1} min', [Math.floor(m / 60), m % 60]);
 }
+/* Date par défaut de l'import : le jour de la partie importée la plus récente
+   (les parties déjà enregistrées sont sautées par leur URL), ou 30 jours en
+   arrière quand aucune partie n'a encore été importée. */
+function dateDepuisDefaut() {
+  let derniere = null;
+  for (const p of Object.values(S.d.parties)) {
+    if (p.date && (!derniere || p.date > derniere)) derniere = p.date;
+  }
+  if (derniere) return derniere;
+  const ilYa30 = new Date(); ilYa30.setDate(ilYa30.getDate() - 30);
+  return iso(ilYa30);
+}
+/* L'import à l'ouverture ne tourne pas en mode dégradé (sans Stockfish),
+   hors ligne, quand une tâche tourne déjà, ni moins de 6 h après le dernier
+   import réussi. */
+function doitImporterAuto() {
+  if (DEGRADE || SAUVE.bloque || Taches.courante) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (S.d.reglages.importAuto === false) return false;
+  if (!(S.d.reglages.pseudo || '').trim() && !(S.d.reglages.pseudoLichess || '').trim()) return false;
+  const dernier = S.d.reglages.dernierImport || 0;
+  return !dernier || (Date.now() - dernier > REGLAGES.DELAI_IMPORT_AUTO_MS);
+}
 async function lancerImport() {
   const r = await Taches.lancer(tx('import'), () => importerTout());
   if (r && r.refus) {
@@ -1189,7 +1362,7 @@ async function lancerImport() {
 }
 async function importerTout() {
   const ps = { chesscom: $('#pseudo').value.trim(), lichess: $('#pseudo-lichess').value.trim() };
-  const depuis = $('#depuis').value || aujourdhui();
+  const depuis = $('#depuis').value || dateDepuisDefaut();
   const noeuds = parseInt($('#profondeur').value, 10) || REGLAGES.NOEUDS_IMPORT;
   const jr = $('#journal'); jr.hidden = false; jr.textContent = '';
   /* `progres` réécrit sa propre ligne au lieu d'en ajouter une : « lecture
@@ -1246,7 +1419,8 @@ async function importerTout() {
       if (p) { p.stat = analyseStatique(p); nouvelles.push(p); }
       if (await respirer()) progres(tx('lecture des parties : {0} sur {1} ({2} %)', [i + 1, recues.length, pct(i + 1, recues.length)]));
     }
-    if (recues.length && !S.stop) progres(tx('lecture des parties : {0} sur {0} (100 %)', [recues.length]));
+    const lectureComplete = !S.stop;
+    if (recues.length && lectureComplete) progres(tx('lecture des parties : {0} sur {0} (100 %)', [recues.length]));
     nouvelles.sort((a, b) => a.fin - b.fin);
     log(tx('{0} nouvelle(s) partie(s) à analyser.', [nouvelles.length]));
     /* Les parties déjà rangées sans analyse (import arrêté en route) passent
@@ -1296,6 +1470,7 @@ async function importerTout() {
     if (file.length) log(tx('statistiques et exercices à jour.'));
     const ajout = Object.keys(S.d.exos).length - avant;
     if (ajout > 0) log(tx('{0} exercice(s) ajouté(s) à l’entraînement.', [ajout]));
+    if (lectureComplete) S.d.reglages.dernierImport = Date.now();
     sauver();
     /* le bot personnalisé apprend les nouvelles parties */
     if (!DEGRADE && nouvelles.length && typeof majBotPersoApresImport === 'function') {
@@ -1304,6 +1479,8 @@ async function importerTout() {
     log(tx('terminé.'));
     const derniere = nouvelles.length ? nouvelles[nouvelles.length - 1].date : depuis;
     vueJour(derniere);
+    const ouvert = ($('nav button[data-onglet][aria-selected="true"]') || { dataset: {} }).dataset.onglet;
+    if (ouvert === 'progression') vueProgression();
     majBadges();
   } catch (e) {
     log(tx('erreur : ') + e.message);
@@ -1378,33 +1555,37 @@ function majJours(dates) {
   for (const d of dates) majJour(d, parJour.get(d) || []);
 }
 
-function majJour(dateISO, liste) {
-  const parties = liste || Object.values(S.d.parties).filter(p => p.date === dateISO);
-  if (!parties.length) return;
+function resumerJour(parties) {
+  if (!parties.length) return null;
   const n = parties.length, somme = (f) => parties.reduce((a, p) => a + (f(p) || 0), 0);
+  const coups = parties.reduce((a, p) => a + nbCoupsDe(p), 0);
   const avecMoteur = parties.filter(p => p.moteur);
-  S.d.jours[dateISO] = {
+  const coupsMoteur = avecMoteur.reduce((a, p) => a + p.moteur.nbCoups, 0);
+  return {
     parties: n,
-    coups: parties.reduce((a, p) => a + nbCoupsDe(p), 0),
+    coups,
     score: somme(p => p.score) / n,
     temps: Math.round(somme(p => p.stat.tempsUtilise) / n),
     /* Le temps par partie dépend surtout de sa longueur : une partie de 20
        coups vite perdue en « utilise » moins qu'une de 60 bien jouée. Le temps
        par coup, lui, dit vraiment si tu prends le temps de regarder. */
-    tempsCoup: (() => {
-      const c = parties.reduce((a, p) => a + nbCoupsDe(p), 0);
-      return c ? +(somme(p => p.stat.tempsUtilise) / c).toFixed(2) : null;
-    })(),
+    tempsCoup: coups ? +(somme(p => p.stat.tempsUtilise) / coups).toFixed(2) : null,
     menaces: somme(p => p.stat.menaces), menacesOk: somme(p => p.stat.menacesOk),
     gratuites: somme(p => p.stat.gratuites), gratuitesPrises: somme(p => p.stat.gratuitesPrises),
     roques: parties.filter(p => p.stat.roque !== null).length,
-    cpl: avecMoteur.length ? Math.round(avecMoteur.reduce((a, p) => a + p.moteur.cpl * p.moteur.nbCoups, 0)
-      / avecMoteur.reduce((a, p) => a + p.moteur.nbCoups, 0)) : null,
+    cpl: avecMoteur.length && coupsMoteur
+      ? Math.round(avecMoteur.reduce((a, p) => a + p.moteur.cpl * p.moteur.nbCoups, 0) / coupsMoteur) : null,
     gaffes: avecMoteur.length ? avecMoteur.reduce((a, p) => a + gaffesRetenues(p).length, 0) / avecMoteur.length : null,
     /* sur quoi portent cpl et gaffes : les seules parties analysées */
-    coupsMoteur: avecMoteur.reduce((a, p) => a + p.moteur.nbCoups, 0),
+    coupsMoteur,
     partiesMoteur: avecMoteur.length,
   };
+}
+
+function majJour(dateISO, liste) {
+  const parties = liste || Object.values(S.d.parties).filter(p => p.date === dateISO);
+  const j = resumerJour(parties);
+  if (j) S.d.jours[dateISO] = j;
 }
 
 /* ---------- ouvertures ---------- */
@@ -2551,24 +2732,121 @@ function coupJoueur(from, to, m) {
   return echecExo(ex, san0, uci, null);
 }
 
+/* ---------- lisibilité des courbes et tableaux ---------- */
+function largeurGraphique(W) {
+  const cont = $('#progression');
+  if (cont && cont.clientWidth > 0) return Math.max(200, cont.clientWidth - 42);
+  return Math.max(200, Math.min(W, (window.innerWidth || W) - 86));
+}
+/* Axe horizontal des dates pour les courbes partie par partie (Elo, gaffes).
+   Pointillés verticaux seulement sous 60 journées (au-delà ils forment un mur),
+   et au plus une date tous les ~70 px réels sans jamais en coller deux. */
+function axeDatesSvg(svg, parties, X, { W, L, R, T, ih, yTexte }) {
+  const n = parties.length;
+  if (!n) return;
+  const iw = W - L - R;
+  const debuts = [];
+  let jourPrec = null;
+  parties.forEach((p, i) => {
+    if (p.date === jourPrec) return;
+    jourPrec = p.date;
+    debuts.push({ date: p.date, i, x: X(i) });
+  });
+  if (debuts.length < 60 && n > 1) {
+    const demiPas = (iw / (n - 1)) / 2;
+    for (let k = 1; k < debuts.length; k++) {
+      const sx = debuts[k].x - demiPas;
+      svg.append(svgEl('line', {
+        x1: sx, y1: T, x2: sx, y2: T + ih,
+        stroke: 'var(--line-2)', 'stroke-width': 1, 'stroke-dasharray': '2 3',
+      }));
+    }
+  }
+  const largReelle = largeurGraphique(W);
+  /* 70 px réels ramenés au repère viewBox, et au moins 70 unités SVG pour que
+     les étiquettes ne se touchent pas quand le SVG s'agrandit sur ordinateur. */
+  const ecartMin = Math.max(70, 70 * W / largReelle);
+  const margeTxt = 10;
+  let dernierGauche = -Infinity, dernierDroite = -Infinity;
+  for (const d of debuts) {
+    const lib = new Date(d.date + 'T12:00:00').toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' });
+    const larg = lib.length * 6.8;
+    const droite = d.x + larg > W - R;
+    const txX = droite ? W - R : d.x;
+    const gauche = droite ? W - R - larg : d.x;
+    const fin = droite ? W - R : d.x + larg;
+    if (gauche - dernierGauche < ecartMin || gauche < dernierDroite + margeTxt) continue;
+    const t = svgEl('text', {
+      x: txX, y: yTexte,
+      'text-anchor': droite ? 'end' : 'start',
+    });
+    t.append(lib);
+    svg.append(t);
+    dernierGauche = gauche;
+    dernierDroite = fin;
+  }
+}
+/* Tableau jour par jour replié : 14 derniers jours d'abord, puis un bouton
+   pour déplier le reste. */
+function remplirTableauJours(conteneur, tbl, lignes, rendreLigne, clsTable) {
+  const LIMITE = 14;
+  const tb = el('tbody', {});
+  for (const x of lignes.slice(0, LIMITE)) tb.append(rendreLigne(x));
+  tbl.append(tb);
+  conteneur.append(el('div', { class: clsTable || 'table-large' }, tbl));
+  if (lignes.length > LIMITE) {
+    const reste = lignes.slice(LIMITE);
+    const btn = el('button', {
+      class: 'b g btn-voir-jours', type: 'button',
+      onclick: () => {
+        for (const x of reste) tb.append(rendreLigne(x));
+        btn.remove();
+      },
+    }, tx('Voir tout ({0} jours de plus)', [reste.length]));
+    conteneur.append(btn);
+  }
+}
+
 /* ---------- classement Elo ----------
    L'Elo stocké dans une partie est celui d'APRÈS la partie (c'est ce que
    renvoie chess.com dans le PGN ; pour Lichess, avant + ratingDiff), donc la
    courbe se lit « où j'en étais en sortant de chaque partie ».
-   Une courbe par site : les classements chess.com et Lichess ne se comparent
-   pas. Le nom du site n'apparaît que quand les deux sont là. */
-const NOMS_SITES = { chesscom: 'chess.com', lichess: 'Lichess' };
-function cartesElo() {
-  const sites = [...new Set(Object.values(S.d.parties).map(siteDe))].sort();
-  if (!sites.length) return [carteElo('chesscom', null)];
-  return sites.map(st => carteElo(st, sites.length > 1 ? NOMS_SITES[st] : null));
+   Une courbe par couple (site, cadence) ayant au moins 2 parties, la plus
+   jouée en premier : deux classements ne sont jamais mélangés. Le nom du site
+   n'apparaît dans le titre que quand les deux sites sont présents. */
+function cartesElo(parties, filtre) {
+  const source = parties || partiesFiltrees();
+  const deuxSites = new Set(Object.values(S.d.parties).map(siteDe)).size > 1;
+  const parCouple = new Map();
+  for (const p of source) {
+    if (typeof p.elo !== 'number' || p.elo <= 0) continue;
+    const site = siteDe(p), cadence = cadenceDe(p);
+    const k = site + '|' + cadence;
+    if (!parCouple.has(k)) parCouple.set(k, { site, cadence, parties: [] });
+    parCouple.get(k).parties.push(p);
+  }
+  const pools = [...parCouple.values()]
+    .filter(x => x.parties.length >= 2)
+    .sort((a, b) => b.parties.length - a.parties.length
+      || CADENCES.indexOf(a.cadence) - CADENCES.indexOf(b.cadence)
+      || a.site.localeCompare(b.site));
+  if (!pools.length) {
+    const f = filtre || filtreStats();
+    const bouts = [];
+    if (f.cadence) bouts.push(nomCadence(f.cadence));
+    if (f.site && deuxSites) bouts.push(NOMS_SITES[f.site] || f.site);
+    const titre = bouts.length ? tx('Classement Elo — {0}', [bouts.join(', ')]) : tx('Classement Elo');
+    return [el('div', { class: 'carte carte-elo' },
+      el('h3', {}, titre),
+      el('div', { class: 'vide' }, tx('Pas encore assez de parties importées pour tracer la courbe.')))];
+  }
+  return pools.map(x => carteElo(x.site, x.cadence, x.parties, deuxSites));
 }
-function carteElo(site, nomSite) {
-  const parties = Object.values(S.d.parties)
-    .filter(p => siteDe(p) === site && typeof p.elo === 'number' && p.elo > 0)
-    .sort((a, b) => a.fin - b.fin);
-  const carte = el('div', { class: 'carte' }, el('h3', {},
-    nomSite ? tx('Classement Elo — {0}', [nomSite]) : tx('Classement Elo')));
+function carteElo(site, cadence, listeParties, deuxSites) {
+  const parties = listeParties.slice().sort((a, b) => a.fin - b.fin);
+  const detail = deuxSites ? `${nomCadence(cadence)}, ${NOMS_SITES[site] || site}` : nomCadence(cadence);
+  const carte = el('div', { class: 'carte carte-elo', 'data-site': site, 'data-cadence': cadence },
+    el('h3', {}, tx('Classement Elo — {0}', [detail])));
   if (parties.length < 2) {
     carte.append(el('div', { class: 'vide' }, tx('Pas encore assez de parties importées pour tracer la courbe.')));
     return carte;
@@ -2607,29 +2885,7 @@ function carteElo(site, nomSite) {
     const t = svgEl('text', { x: L - 8, y: Y(e) + 3.5, 'text-anchor': 'end' });
     t.append(String(Math.round(e))); svg.append(t);
   }
-  /* séparateurs de journée + étiquettes */
-  let jourPrec = null;
-  parties.forEach((p, i) => {
-    if (p.date === jourPrec) return;
-    if (jourPrec !== null) svg.append(svgEl('line', {
-      x1: X(i) - (iw / (parties.length - 1)) / 2, y1: T, x2: X(i) - (iw / (parties.length - 1)) / 2, y2: T + ih,
-      stroke: 'var(--line-2)', 'stroke-width': 1, 'stroke-dasharray': '2 3'
-    }));
-    jourPrec = p.date;
-    /* L'étiquette part du premier point de la journée — mais la dernière
-       journée commence tout à droite, et « 13 sept. » débordait alors du
-       cadre (svg.chart laisse volontairement dépasser). On l'accroche par la
-       droite dès qu'elle ne tient plus. */
-    const lib = new Date(p.date + 'T12:00:00').toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' });
-    const larg = lib.length * 6.2;
-    const droite = X(i) + larg > W - R;
-    const t = svgEl('text', {
-      x: droite ? W - R : X(i), y: H - 8,
-      'text-anchor': droite ? 'end' : 'start',
-    });
-    t.append(lib);
-    svg.append(t);
-  });
+  axeDatesSvg(svg, parties, X, { W, L, R, T, ih, yTexte: H - 8 });
   svg.append(svgEl('polyline', {
     points: parties.map((p, i) => `${X(i)},${Y(p.elo)}`).join(' '),
     fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2,
@@ -2662,15 +2918,14 @@ function carteElo(site, nomSite) {
   const tbl = el('table', {}, el('thead', {}, el('tr', {},
     el('th', {}, tx('Jour')), el('th', {}, tx('Parties')), el('th', {}, tx('Bilan')),
     el('th', {}, tx('Elo en fin de journée')), el('th', {}, tx('Variation')),
-    el('th', {}, tx('Elo moyen adverse')))));
-  const tb = el('tbody', {});
-  for (const j of jours.slice().reverse()) {
+    el('th', { class: 'col-adv' }, tx('Elo moyen adverse')))));
+  remplirTableauJours(carte, tbl, jours.slice().reverse(), (j) => {
     const idx = parties.indexOf(j.parties[0]);
     const avant = idx > 0 ? parties[idx - 1].elo : depart;
     const fin = j.parties[j.parties.length - 1].elo;
     const dv = fin - avant;
     const advs = j.parties.filter(p => p.eloAdv).map(p => p.eloAdv);
-    tb.append(el('tr', {},
+    return el('tr', {},
       el('td', {}, frDate(j.date)),
       el('td', { class: 'n' }, j.parties.length),
       el('td', { class: 'n' }, tx('{0}V {1}N {2}D', [j.parties.filter(p => p.score === 1).length,
@@ -2678,20 +2933,27 @@ function carteElo(site, nomSite) {
       el('td', { class: 'n' }, fin),
       el('td', { class: 'n ' + (dv > 0 ? 'up' : dv < 0 ? 'down' : '') },
         (dv > 0 ? '+' : dv < 0 ? '−' : '') + (dv ? Math.abs(dv) : '—')),
-      el('td', { class: 'n' }, advs.length ? Math.round(advs.reduce((a, b) => a + b, 0) / advs.length) : '—')));
-  }
-  tbl.append(tb); carte.append(el('div', { class: 'table-large' }, tbl));
+      el('td', { class: 'n col-adv' }, advs.length ? Math.round(advs.reduce((a, b) => a + b, 0) / advs.length) : '—'));
+  }, 'table-large table-elo');
   return carte;
 }
 
 /* ---------- progression ---------- */
 function vueProgression() {
   const c = $('#progression'); c.innerHTML = '';
-  const jours = Object.entries(S.d.jours).sort((a, b) => a[0] < b[0] ? -1 : 1);
-  if (jours.length < 1) { c.append(el('div', { class: 'vide' }, tx('Pas encore de données. Importe tes parties.'))); return; }
-  c.append(...cartesElo());
-  const R = refGlissante(null);
-  const D = refDepart() || {};
+  if (!Object.keys(S.d.parties).length) { c.append(el('div', { class: 'vide' }, tx('Pas encore de données. Importe tes parties.'))); return; }
+  c.append(barreFiltresStats());
+  const filtre = filtreStats();
+  const parties = partiesFiltrees(filtre);
+  if (!parties.length) {
+    c.append(el('div', { class: 'vide' }, tx('Aucune partie ne correspond à ce filtre.')));
+    return;
+  }
+  const joursMap = joursFiltres(filtre, parties);
+  const jours = Object.entries(joursMap).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  c.append(...cartesElo(parties, filtre));
+  const R = refGlissante(null, joursMap);
+  const D = refDepart(joursMap) || {};
   const series = [
     { cle: 'tempsCoup', titre: tx('Temps par coup'), unite: 's', ref: D.tempsCoup, sensHaut: true,
       ref2: R ? R.tempsCoup : null },
@@ -2714,30 +2976,27 @@ function vueProgression() {
     }).filter(p => p.v !== null && p.v !== undefined);
     if (!pts.length) continue;
     c.append(carteSerie(s, pts));
-    if (s.cle === 'gaffes') c.append(carteTypesGaffes());   // le détail juste sous la courbe
+    if (s.cle === 'gaffes') c.append(carteTypesGaffes(parties));   // le détail juste sous la courbe
   }
-  if (!c.querySelector('.gtype') && !$('#progression .carte h3')) { /* rien à ajouter */ }
   const t = el('div', { class: 'carte' }, el('h3', {}, tx('Détail par jour')));
   const tbl = el('table', {}, el('thead', {}, el('tr', {},
     el('th', {}, tx('Jour')), el('th', {}, tx('Parties')), el('th', {}, tx('Score')), el('th', {}, tx('Temps')),
     el('th', {}, tx('Gaffes')), el('th', {}, tx('Perte')), el('th', {}, tx('Menaces')), el('th', {}, tx('Gratuites')))));
-  const tb = el('tbody', {});
-  for (const [d, j] of jours.slice().reverse()) {
-    tb.append(el('tr', {},
-      el('td', {}, frDate(d)), el('td', { class: 'n' }, j.parties),
-      el('td', { class: 'n' }, tx('{0} %', [Math.round(j.score * 100)])),
-      el('td', { class: 'n' }, mmss(j.temps || 0)),
-      el('td', { class: 'n' }, j.gaffes === null || j.gaffes === undefined ? '—' : j.gaffes.toFixed(2).replace('.', I18N.dec)),
-      el('td', { class: 'n' }, j.cpl === null || j.cpl === undefined ? '—' : j.cpl + ' cp'),
-      el('td', { class: 'n' }, j.menaces ? tx('{0} %', [Math.round(100 * j.menacesOk / j.menaces)]) : '—'),
-      el('td', { class: 'n' }, j.gratuites ? tx('{0} %', [Math.round(100 * j.gratuitesPrises / j.gratuites)]) : '—')));
-  }
-  tbl.append(tb); t.append(el('div', { class: 'table-large' }, tbl)); c.append(t);
+  remplirTableauJours(t, tbl, jours.slice().reverse(), ([d, j]) => el('tr', {},
+    el('td', {}, frDate(d)), el('td', { class: 'n' }, j.parties),
+    el('td', { class: 'n' }, tx('{0} %', [Math.round(j.score * 100)])),
+    el('td', { class: 'n' }, mmss(j.temps || 0)),
+    el('td', { class: 'n' }, j.gaffes === null || j.gaffes === undefined ? '—' : j.gaffes.toFixed(2).replace('.', I18N.dec)),
+    el('td', { class: 'n' }, j.cpl === null || j.cpl === undefined ? '—' : j.cpl + ' cp'),
+    el('td', { class: 'n' }, j.menaces ? tx('{0} %', [Math.round(100 * j.menacesOk / j.menaces)]) : '—'),
+    el('td', { class: 'n' }, j.gratuites ? tx('{0} %', [Math.round(100 * j.gratuitesPrises / j.gratuites)]) : '—')), 'table-large');
+  c.append(t);
 }
 function carteSerie(s, pts) {
   const W = 720, H = 150, L = 46, R = 16, T = 14, B = 26;
   const iw = W - L - R, ih = H - T - B;
-  const vals = pts.map(p => p.v).concat([s.ref], s.ref2 !== null && s.ref2 !== undefined ? [s.ref2] : []);
+  const aRef = s.ref !== null && s.ref !== undefined;
+  const vals = pts.map(p => p.v).concat(aRef ? [s.ref] : [], s.ref2 !== null && s.ref2 !== undefined ? [s.ref2] : []);
   const lo = Math.min(...vals) * .92, hi = Math.max(...vals) * 1.08 || 1;
   const X = (i) => pts.length === 1 ? L + iw / 2 : L + i / (pts.length - 1) * iw;
   const Y = (v) => T + ih - (v - lo) / (hi - lo || 1) * ih;
@@ -2747,12 +3006,14 @@ function carteSerie(s, pts) {
     const t = svgEl('text', { x: L - 8, y: Y(v) + 3.5, 'text-anchor': 'end' });
     t.append((hi < 10 ? v.toFixed(1).replace('.', I18N.dec) : Math.round(v)) + (s.unite ? ' ' + s.unite : '')); svg.append(t);
   }
-  svg.append(svgEl('line', {
-    x1: L, y1: Y(s.ref), x2: W - R, y2: Y(s.ref),
-    stroke: 'var(--muted)', 'stroke-dasharray': '4 4', 'stroke-width': 1
-  }));
-  const tref = svgEl('text', { x: W - R, y: Y(s.ref) - 5, 'text-anchor': 'end' });
-  tref.append(tx('départ ') + (s.ref < 10 ? s.ref.toFixed(2).replace('.', I18N.dec) : Math.round(s.ref))); svg.append(tref);
+  if (aRef) {
+    svg.append(svgEl('line', {
+      x1: L, y1: Y(s.ref), x2: W - R, y2: Y(s.ref),
+      stroke: 'var(--muted)', 'stroke-dasharray': '4 4', 'stroke-width': 1
+    }));
+    const tref = svgEl('text', { x: W - R, y: Y(s.ref) - 5, 'text-anchor': 'end' });
+    tref.append(tx('départ ') + (s.ref < 10 ? s.ref.toFixed(2).replace('.', I18N.dec) : Math.round(s.ref))); svg.append(tref);
+  }
   if (s.ref2 !== null && s.ref2 !== undefined) {
     svg.append(svgEl('line', {
       x1: L, y1: Y(s.ref2), x2: W - R, y2: Y(s.ref2),
@@ -2766,7 +3027,7 @@ function carteSerie(s, pts) {
   pts.forEach((p, i) => { d += (i ? 'L' : 'M') + X(i) + ',' + Y(p.v); });
   svg.append(svgEl('path', { d, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
   pts.forEach((p, i) => {
-    const mieux = s.sensHaut ? p.v >= s.ref : p.v <= s.ref;
+    const mieux = !aRef ? true : (s.sensHaut ? p.v >= s.ref : p.v <= s.ref);
     svg.append(svgEl('circle', {
       cx: X(i), cy: Y(p.v), r: 4, fill: mieux ? 'var(--accent)' : 'var(--danger)',
       stroke: 'var(--surface)', 'stroke-width': 2
@@ -2872,9 +3133,12 @@ async function init() {
     const c = $('#' + id); if (c) c.addEventListener('input', () => c.setCustomValidity(''));
   }
   brancherNiveau();
-  /* première fois : on importe le dernier mois, pas seulement aujourd'hui */
-  const ilYa30 = new Date(); ilYa30.setDate(ilYa30.getDate() - 30);
-  $('#depuis').value = Object.keys(S.d.parties).length ? aujourdhui() : iso(ilYa30);
+  $('#depuis').value = dateDepuisDefaut();
+  const cbAuto = $('#import-auto');
+  if (cbAuto) {
+    cbAuto.checked = S.d.reglages.importAuto !== false;
+    cbAuto.addEventListener('change', () => { S.d.reglages.importAuto = cbAuto.checked; sauver(); });
+  }
   if (!S.d.reglages.pseudo && !S.d.reglages.pseudoLichess && !Object.keys(S.d.parties).length) premierLancement();
   /* Sans le filtre, le bouton du son recevait aussi ce gestionnaire : un clic
      appelait onglet(undefined), aucun panneau ne correspondait, et la page
@@ -2944,7 +3208,8 @@ async function init() {
     const js = Object.keys(S.d.jours).sort();
     if (js.length && (!ouvert || ouvert === 'jour')) vueJour(S.dernierJour || js[js.length - 1]);
     if (ouvert === 'progression') vueProgression();
-  }).catch((e) => console.warn('migration des statistiques', e));
+  }).catch((e) => console.warn('migration des statistiques', e))
+    .finally(() => { if (doitImporterAuto()) lancerImport(); });
   /* La collecte classe les gaffes non encore classées : au premier lancement
      après une mise à jour de la taxinomie, c'est une à deux secondes. On la
      fait après le premier affichage pour ne pas retarder l'ouverture. */
@@ -4177,10 +4442,11 @@ function typesParPartie() {
   return m;
 }
 
-function courbeType(t) {
+function courbeType(t, listeParties) {
   const zone = el('div', { class: 'gtype-courbe' });
-  const parties = Object.values(S.d.parties).filter(p => p.moteur).sort((a, b) => a.fin - b.fin);
-  const manquantes = Object.values(S.d.parties).filter(p => !p.moteur);
+  const base = listeParties || Object.values(S.d.parties);
+  const parties = base.filter(p => p.moteur).sort((a, b) => a.fin - b.fin);
+  const manquantes = base.filter(p => !p.moteur);
   const parUrl = typesParPartie();
   const compte = parties.map(p => (parUrl.get(p.url) || []).filter(x => x === t.id).length);
   const n = parties.length;
@@ -4213,18 +4479,7 @@ function courbeType(t) {
       stroke: 'var(--muted)', 'stroke-dasharray': '4 4', 'stroke-width': 1 }));
     const tm = svgEl('text', { x: L + 5, y: Y(moy) - 5, 'text-anchor': 'start' });
     tm.append(tx('moyenne {0} par partie', [moy.toFixed(2).replace('.', I18N.dec)])); svg.append(tm);
-    /* séparateurs + étiquettes de journée */
-    let jourPrec = null;
-    parties.forEach((p, i) => {
-      if (p.date === jourPrec) return;
-      if (jourPrec !== null) svg.append(svgEl('line', { x1: X(i) - iw / (n - 1) / 2, y1: T,
-        x2: X(i) - iw / (n - 1) / 2, y2: T + ih, stroke: 'var(--line-2)',
-        'stroke-width': 1, 'stroke-dasharray': '2 3' }));
-      jourPrec = p.date;
-      const e = svgEl('text', { x: X(i), y: H - 4, 'text-anchor': 'start' });
-      e.append(new Date(p.date + 'T12:00:00').toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' }));
-      svg.append(e);
-    });
+    axeDatesSvg(svg, parties, X, { W, L, R, T, ih, yTexte: H - 4 });
     /* une encoche par partie où la gaffe est tombée */
     parties.forEach((p, i) => {
       for (let k = 0; k < compte[i]; k++) svg.append(svgEl('line', {
@@ -4411,8 +4666,10 @@ function gaffesClassees() {
 }
 
 /* ---------- la carte « par type » dans Progression ---------- */
-function carteTypesGaffes() {
-  const tout = gaffesClassees();
+function carteTypesGaffes(listeParties) {
+  const parties = listeParties || Object.values(S.d.parties);
+  const urls = new Set(parties.map(p => p.url));
+  const tout = gaffesClassees().filter(x => urls.has(x.p.url));
   const liste = tout.filter(x => !x.hors);        // ce qui compte
   const hors = tout.filter(x => x.hors);          // listé pour information
   const carte = el('div', { class: 'carte' },
@@ -4421,7 +4678,7 @@ function carteTypesGaffes() {
     carte.append(el('div', { class: 'vide' }, tx('Aucune gaffe analysée pour l’instant.')));
     return carte;
   }
-  const partiesAnalysees = Object.values(S.d.parties).filter(p => p.moteur).length;
+  const partiesAnalysees = parties.filter(p => p.moteur).length;
   carte.append(el('p', { class: 'sous', style: 'margin:0 0 14px' },
     tx('{0} gaffes sur {1} parties analysées, rangées par type. ', [liste.length, partiesAnalysees])
     + tx('Chaque gaffe compte une seule fois, dans sa cause principale, et la liste commence par ce qui te coûte le plus cher.')));
@@ -4449,9 +4706,9 @@ function carteTypesGaffes() {
   }
 
   /* tendance : cadence par partie sur les 7 derniers jours de jeu contre les 7 d'avant */
-  const jours = [...new Set(Object.values(S.d.parties).map(p => p.date))].sort().reverse();
+  const jours = [...new Set(parties.map(p => p.date))].sort().reverse();
   const recents = new Set(jours.slice(0, 7)), anciens = new Set(jours.slice(7, 14));
-  const nbP = (s) => Object.values(S.d.parties).filter(p => p.moteur && s.has(p.date)).length;
+  const nbP = (s) => parties.filter(p => p.moteur && s.has(p.date)).length;
   const pR = nbP(recents), pA = nbP(anciens);
 
   const max = Math.max(1, ...TYPES_GAFFE.map(t => liste.filter(x => x.type === t.id).length));
@@ -4512,7 +4769,7 @@ function carteTypesGaffes() {
     const boutonC = el('button', { class: 'b g', onclick: () => {
       if (!zoneC.hidden) { zoneC.hidden = true; boutonC.textContent = tx('Voir la progression'); return; }
       zoneC.hidden = false; boutonC.textContent = tx('Masquer la progression');
-      if (!zoneC.childNodes.length) zoneC.append(courbeType(t));
+      if (!zoneC.childNodes.length) zoneC.append(courbeType(t, parties));
     } }, tx('Voir la progression'));
     ligne.append(el('div', { class: 'gtype-btns' }, bouton, boutonC));
     carte.append(ligne);

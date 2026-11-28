@@ -114,6 +114,8 @@
         <button class="b" id="btn-import">Importer et analyser</button>
         <button class="b g" id="btn-stop" hidden>Arrêter</button>
       </div>
+      <label class="champ champ-coche">
+        <input type="checkbox" id="import-auto" checked> Importer à l'ouverture de l'appli</label>
       <div class="progress" id="prog" hidden><i></i></div>
       <div id="journal" hidden></div>
     </div>
@@ -129,7 +131,9 @@
       « Importer et analyser ».</div>
 
     <div id="jour-contenu" hidden>
+      <div id="jour-filtres"></div>
       <h3 style="margin:0 0 10px" id="titre-indicateurs">Ta journée</h3>
+      <div id="jour-filtre-vide" class="vide" hidden>Aucune partie ne correspond à ce filtre.</div>
       <div class="grille" id="indicateurs"></div>
       <h3 style="margin:26px 0 10px" id="titre-parties">Les parties</h3>
       <div id="liste-parties"></div>

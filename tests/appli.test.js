@@ -377,5 +377,173 @@ test('application', { timeout: 600000 }, async (t) => {
     }
   });
 
+  await t.test('statistiques par cadence et import', async () => {
+    /* 1. cadenceDe : déduction par base + 40 × incrément, et priorité au champ cadence */
+    const cads = await page.evaluate(() => ({
+      r600: cadenceDe({ base: 600 }),
+      b180: cadenceDe({ base: 180 }),
+      b180_2: cadenceDe({ base: 180, inc: 2 }),
+      bu60: cadenceDe({ base: 60 }),
+      r1800: cadenceDe({ base: 1800 }),
+      c5400: cadenceDe({ base: 5400 }),
+      champ: cadenceDe({ base: 600, cadence: 'blitz' }),
+    }));
+    assert.deepStrictEqual(cads, {
+      r600: 'rapide', b180: 'blitz', b180_2: 'blitz', bu60: 'bullet',
+      r1800: 'rapide', c5400: 'classique', champ: 'blitz',
+    });
+
+    /* 2. « Depuis le » au démarrage = jour de la partie la plus récente */
+    await page.reload();
+    await page.waitForFunction(() => typeof S !== 'undefined' && Object.keys(S.d.parties).length >= 40 && document.getElementById('depuis').value);
+    const dep = await page.evaluate(() => ({
+      depuis: document.getElementById('depuis').value,
+      max: Object.values(S.d.parties).map((p) => p.date).sort().pop(),
+    }));
+    assert.strictEqual(dep.depuis, dep.max);
+    assert.strictEqual(dep.depuis, '2026-08-20');
+
+    /* 3. Deux parties blitz courtes ajoutées à l'archive + import automatique (> 6 h) */
+    const blitz = [
+      {
+        url: 'https://www.chess.com/game/live/990001',
+        pgn: `[Event "Live Chess"]\n[Site "Chess.com"]\n[White "${PSEUDO}"]\n[Black "blitz1"]\n[Result "1-0"]\n[TimeControl "180+2"]\n[Termination "test"]\n\n1. e4 {[%clk 0:02:58]} e5 {[%clk 0:02:58]} 2. Qh5 {[%clk 0:02:55]} Nc6 {[%clk 0:02:55]} 3. Bc4 {[%clk 0:02:52]} Nf6 {[%clk 0:02:52]} 4. Qxf7# {[%clk 0:02:50]} 1-0\n`,
+        end_time: Date.parse('2026-08-20T14:00:00Z') / 1000,
+        rules: 'chess', time_class: 'blitz', time_control: '180+2',
+        white: { username: PSEUDO, result: 'win', rating: 720 },
+        black: { username: 'blitz1', result: 'checkmated', rating: 710 },
+      },
+      {
+        url: 'https://www.chess.com/game/live/990002',
+        pgn: `[Event "Live Chess"]\n[Site "Chess.com"]\n[White "blitz2"]\n[Black "${PSEUDO}"]\n[Result "0-1"]\n[TimeControl "180+2"]\n[Termination "test"]\n\n1. f3 {[%clk 0:02:58]} e5 {[%clk 0:02:58]} 2. g4 {[%clk 0:02:55]} Qh4# {[%clk 0:02:52]} 0-1\n`,
+        end_time: Date.parse('2026-08-20T14:15:00Z') / 1000,
+        rules: 'chess', time_class: 'blitz', time_control: '180+2',
+        white: { username: 'blitz2', result: 'checkmated', rating: 730 },
+        black: { username: PSEUDO, result: 'win', rating: 745 },
+      },
+    ];
+    ARCH['2026/08'].games.push(...blitz);
+    await page.evaluate(() => {
+      /* les 37 rapides interrompues plus tôt ne doivent pas rallonger ce test */
+      for (const p of Object.values(S.d.parties)) {
+        if (!p.moteur) p.moteur = { cpl: 50, gaffes: [], nbCoups: 10 };
+      }
+      S.d.reglages.dernierImport = Date.now() - 7 * 3600 * 1000;
+      sauver();
+    });
+    await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 10000 });
+    await page.reload();
+    await page.waitForFunction(
+      () => /terminé\./.test(document.getElementById('journal').textContent) && !Taches.courante,
+      null, { timeout: 120000 },
+    );
+    const apresAuto = await page.evaluate(() => ({
+      b1: S.d.parties['https://www.chess.com/game/live/990001'],
+      b2: S.d.parties['https://www.chess.com/game/live/990002'],
+      age: Date.now() - (S.d.reglages.dernierImport || 0),
+    }));
+    assert.strictEqual(apresAuto.b1 && apresAuto.b1.cadence, 'blitz');
+    assert.strictEqual(apresAuto.b1 && apresAuto.b1.inc, 2);
+    assert.strictEqual(apresAuto.b2 && apresAuto.b2.cadence, 'blitz');
+    assert.ok(apresAuto.age >= 0 && apresAuto.age < 60000, String(apresAuto.age));
+
+    /* 4. Filtre Blitz, séparation stricte des pools Elo, lisibilité mobile */
+    await page.click('nav button[data-onglet="progression"]');
+    await page.waitForFunction(() => document.querySelectorAll('#progression .carte-elo').length === 2);
+    const avantFiltre = await page.evaluate(() => {
+      const cartes = [...document.querySelectorAll('#progression .carte-elo')];
+      const rapide = cartes[0];
+      const tbl = rapide.querySelector('table');
+      const wrap = rapide.querySelector('.table-elo');
+      const adv = rapide.querySelector('th.col-adv');
+      const dates = [...rapide.querySelectorAll('svg.chart text[y="162"]')]
+        .map((t) => t.getBoundingClientRect())
+        .sort((a, b) => a.left - b.left);
+      const chevauche = dates.some((r, i) => i > 0 && dates[i - 1].right >= r.left);
+      return {
+        ordre: cartes.map((c) => c.dataset.cadence),
+        lignesInit: tbl.querySelectorAll('tbody tr').length,
+        btnVoir: !!rapide.querySelector('.btn-voir-jours'),
+        advCache: adv ? getComputedStyle(adv).display === 'none' : false,
+        deborde: tbl.scrollWidth > wrap.clientWidth + 1,
+        nbDates: dates.length,
+        chevauche,
+      };
+    });
+    assert.deepStrictEqual(avantFiltre.ordre, ['rapide', 'blitz']);
+    assert.strictEqual(avantFiltre.lignesInit, 14);
+    assert.strictEqual(avantFiltre.btnVoir, true);
+    assert.strictEqual(avantFiltre.advCache, true);
+    assert.strictEqual(avantFiltre.deborde, false);
+    assert.ok(avantFiltre.nbDates >= 2 && !avantFiltre.chevauche, JSON.stringify(avantFiltre));
+
+    await page.click('#progression .carte-elo .btn-voir-jours');
+    assert.strictEqual(await page.evaluate(() => document.querySelector('#progression .carte-elo tbody').querySelectorAll('tr').length), 20);
+
+    await page.click('#progression button.filtre-btn[data-cadence="blitz"]');
+    const apresBlitz = await page.evaluate(() => {
+      const cartes = [...document.querySelectorAll('#progression .carte-elo')];
+      const elosRapides = new Set(Object.values(S.d.parties).filter((p) => cadenceDe(p) !== 'blitz').map((p) => p.elo));
+      const c = cartes[0];
+      const elosPoints = [...c.querySelectorAll('svg.chart circle title')].map((t) => Number(t.textContent.split('→ ').pop()));
+      const elosTableau = [...c.querySelectorAll('tbody tr td:nth-child(4)')].map((td) => Number(td.textContent));
+      return {
+        nb: cartes.length,
+        cadence: c.dataset.cadence,
+        titre: c.querySelector('h3').textContent,
+        actuel: Number(c.querySelector('.elo-chiffre strong').textContent),
+        elosPoints,
+        elosTableau,
+        melange: [...elosPoints, ...elosTableau].some((e) => elosRapides.has(e)),
+      };
+    });
+    assert.strictEqual(apresBlitz.nb, 1);
+    assert.strictEqual(apresBlitz.cadence, 'blitz');
+    assert.match(apresBlitz.titre, /Blitz/);
+    assert.doesNotMatch(apresBlitz.titre, /Rapide/);
+    assert.strictEqual(apresBlitz.actuel, 745);
+    assert.deepStrictEqual(apresBlitz.elosPoints, [720, 745]);
+    assert.strictEqual(apresBlitz.melange, false);
+
+    /* Aujourd'hui : tuiles filtrées en blitz, liste des parties complète */
+    await page.click('nav button[data-onglet="jour"]');
+    await page.waitForFunction(() => document.querySelector('#jour-filtres button.filtre-btn[data-cadence="blitz"].actif'));
+    const jourBlitz = await page.evaluate(() => ({
+      bilan: document.querySelector('#indicateurs .stat .v').textContent,
+      nbListe: document.querySelectorAll('#liste-parties .item').length,
+    }));
+    assert.strictEqual(jourBlitz.bilan, '2V 0N 0D');
+    assert.strictEqual(jourBlitz.nbListe, 4);
+    await page.click('#jour-filtres button.filtre-btn[data-cadence=""]');
+
+    /* 5. importAuto: false ne lance rien au démarrage */
+    await page.click('#import-auto');
+    const vieux = await page.evaluate(() => {
+      const t = Date.now() - 7 * 3600 * 1000;
+      S.d.reglages.dernierImport = t;
+      sauver();
+      return t;
+    });
+    await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 10000 });
+    await page.reload();
+    await page.waitForFunction(() => typeof S !== 'undefined' && Object.keys(S.d.parties).length >= 42 && !document.getElementById('import-auto').checked);
+    await page.waitForTimeout(1000);
+    const sansAuto = await page.evaluate(() => ({
+      coche: document.getElementById('import-auto').checked,
+      reglage: S.d.reglages.importAuto,
+      journal: document.getElementById('journal').textContent,
+      tache: !!Taches.courante,
+      dernier: S.d.reglages.dernierImport,
+    }));
+    assert.strictEqual(sansAuto.coche, false);
+    assert.strictEqual(sansAuto.reglage, false);
+    assert.strictEqual(sansAuto.journal, '');
+    assert.strictEqual(sansAuto.tache, false);
+    assert.strictEqual(sansAuto.dernier, vieux);
+
+    assert.deepStrictEqual(suivi.erreurs, []);
+    assert.deepStrictEqual(suivi.csp, []);
+  });
+
   assert.deepStrictEqual(suivi.erreurs, [], 'aucune erreur JavaScript');
 });

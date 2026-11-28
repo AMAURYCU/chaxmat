@@ -34,9 +34,13 @@ Le niveau ajuste deux choses :
 
 ## Aujourd'hui
 
-1. Choisis la date de départ. Au premier lancement, elle est réglée 30 jours en
-   arrière.
+1. Choisis la date de départ. Par défaut, elle part du jour de ta dernière partie
+   importée (ou 30 jours en arrière sans partie) : les parties déjà là sont sautées.
 2. Clique sur « Importer et analyser ».
+
+Si la case **Importer à l'ouverture de l'appli** est cochée (elle l'est par défaut),
+l'import se lance tout seul au démarrage quand le dernier import réussi date de plus
+de six heures et que tu es en ligne. En mode simplifié, rien ne se lance tout seul.
 
 L'application récupère tes parties sur chess.com et sur Lichess, selon les pseudos
 remplis : un champ vide est ignoré, mais il en faut au moins un. Avant de télécharger
@@ -44,9 +48,11 @@ quoi que ce soit, elle vérifie que chaque pseudo existe ; si l'un est faux, ell
 signale et n'importe rien. Elle écarte les parties contre des bots ou l'ordinateur, les
 parties par correspondance et, sur Lichess, les variantes (Chess960…).
 
-Les parties des deux sites se retrouvent dans les mêmes indicateurs, gaffes et
-exercices. Seul le classement Elo reste séparé : l'onglet Progression trace une courbe
-par site, car un classement chess.com et un classement Lichess ne se comparent pas.
+Un filtre par cadence (Bullet, Blitz, Rapide, Classique) et par site, partagé avec
+l'onglet Progression, s'affiche au-dessus des indicateurs du jour. Les tuiles et
+leurs repères suivent le filtre ; la liste des parties reste complète. Le classement
+Elo ne mélange jamais deux pools : l'onglet Progression trace une courbe par cadence
+et par site.
 
 Elle lit ensuite les parties (le journal affiche « lecture des parties : 120 sur 466 »),
 puis passe chaque coup à Stockfish, en comptant une quinzaine de secondes par partie en
@@ -373,9 +379,14 @@ exercices depuis leur bilan reste dans Entraînement.
 
 ## Progression
 
-Un point par jour de jeu sur quatre indicateurs, avec deux repères en pointillés :
-gris pour ton départ, bleu pour ta forme des 30 derniers jours. On y trouve aussi la
-courbe Elo et le détail jour par jour.
+En haut de l'onglet, le filtre par cadence et par site (partagé avec Aujourd'hui)
+s'applique à toutes les courbes, aux types de gaffes et aux tableaux.
+
+Le classement Elo affiche une courbe par cadence et par site (dès deux parties), la
+plus jouée en premier : deux classements ne sont jamais mélangés. En dessous, un point
+par jour de jeu sur quatre indicateurs, avec deux repères en pointillés : gris pour
+ton départ, bleu pour ta forme des 30 derniers jours. Les tableaux jour par jour
+affichent les 14 derniers jours et un bouton « Voir tout » pour déplier le reste.
 
 ## Bilan de partie
 
