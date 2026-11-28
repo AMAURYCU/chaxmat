@@ -752,6 +752,1069 @@ window.LECONS_FINALES = [
   ]
  },
  {
+  "id": "finales-pions",
+  "type": "finale",
+  "titre": "Les finales de pions",
+  "sous": "Quand il ne reste que les rois et les pions, chaque case compte : opposition, carré, coin nul et pion passé.",
+  "chapeau": "<p>En fin de partie, quand toutes les pièces ont disparu, les pions décident de tout. Ici, un seul coup de roi peut transformer une victoire en nulle, ou sauver une partie qui semblait perdue.</p><p>Cette leçon te montre les sept idées de base des finales de pions, du roi devant son pion jusqu'au pion passé éloigné. Avance chaque séquence coup par coup, puis entraîne-toi avec le bouton <strong>Quiz</strong>.</p>",
+  "sections": [
+   {
+    "id": "roi-pion-gagner",
+    "titre": "Roi et pion : gagner",
+    "theme": "p-gain",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Avec un roi et un pion contre un roi seul, ton but est simple : amener le pion en 8e rangée pour faire une dame. Ton pion ne peut pas y arriver seul : c'est ton roi qui doit ouvrir la route en marchant <strong>devant</strong> lui, jamais derrière."
+     },
+     {
+      "t": "p",
+      "html": "Repère les <strong>cases clés</strong> : ce sont les trois cases situées deux rangées devant ton pion (d6, e6 et f6 pour un pion en e4). Si ton roi atteint l'une d'elles, tu gagnes à coup sûr. L'arme pour y entrer s'appelle l'<strong>opposition</strong> : les deux rois se font face avec une case entre eux, et c'est à l'adversaire de jouer. Il est obligé de céder le passage."
+     },
+     {
+      "t": "pos",
+      "fen": "8/4k3/8/4K3/4P3/8/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "e7d7",
+        "g"
+       ],
+       [
+        "e5f6",
+        "v"
+       ]
+      ],
+      "marques": [
+       "d6",
+       "e6",
+       "f6"
+      ],
+      "legende": "Ton roi en e5 fait face au roi noir en e7 : c'est l'opposition, et c'est aux noirs de jouer. S'ils reculent par <span class=\"mv\">…Rd7</span>, tu passes par <span class=\"mv\">Rf6</span> sur une des trois cases clés (d6, e6, f6). Un roi sur la 6e rangée devant son pion gagne toujours, sauf pion de la tour."
+     },
+     {
+      "t": "seq",
+      "titre": "Cases clés et opposition",
+      "fen": "8/8/5k2/8/3K4/4P3/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Kd5",
+       "Ke7",
+       "Ke5"
+      ],
+      "legendes": [
+       "Ton pion est en e3 : ses cases clés sont d5, e5 et f5. Avec <span class=\"mv\">Rd5</span>, tu entres dessus. Pousser <span class=\"mv\">e4</span> ou jouer <span class=\"mv\">Re4</span> laisserait les noirs répondre <span class=\"mv\">…Re6</span> et annuler.",
+       "Le roi noir recule en e7 pour défendre la 6e rangée.",
+       "Seul coup gagnant : <span class=\"mv\">Re5</span> prend l'opposition. Les deux rois se font face, et c'est aux noirs de céder."
+      ],
+      "marques": [
+       [
+        "d5",
+        "e5",
+        "f5"
+       ],
+       [
+        "d6",
+        "e6",
+        "f6"
+       ],
+       [
+        "e5",
+        "e7!"
+       ],
+       [
+        "d6",
+        "f6",
+        "e7!"
+       ]
+      ],
+      "fin": "Sur <span class=\"mv\">…Rd7</span> tu joues <span class=\"mv\">Rf6</span>, sur <span class=\"mv\">…Rf7</span> tu joues <span class=\"mv\">Rd6</span>. Ton roi arrive sur la 6e rangée devant le pion, et tu fais une dame sans souci.",
+      "quiz": [
+       "q-p-gain-1"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "h",
+      "html": "Le piège à éviter"
+     },
+     {
+      "t": "pos",
+      "fen": "8/4k3/8/3K4/4P3/8/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "e4e5",
+        "r"
+       ],
+       [
+        "e7d7",
+        "g"
+       ],
+       [
+        "d5e5",
+        "v"
+       ]
+      ],
+      "marques": [
+       "e5",
+       "d7!"
+      ],
+      "legende": "Ne pousse pas le pion trop tôt ! Sur <span class=\"mv\">e5</span>, les noirs répondent <span class=\"mv\">…Rd7</span> et prennent l'opposition : la partie devient nulle. Joue d'abord <span class=\"mv\">Re5</span> pour garder ton roi devant le pion."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Garde toujours ton roi devant ton pion, vise les cases clés deux rangées plus loin et prends l'opposition pour écarter le roi adverse. Un roi sur la 6e rangée devant son pion gagne toujours (sauf pion de la tour)."
+     }
+    ]
+   },
+   {
+    "id": "roi-pion-nulle",
+    "titre": "Roi contre roi et pion : annuler",
+    "theme": "p-nulle",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Maintenant tu défends : ton adversaire a un pion de plus et veut faire une dame. Pas de panique, la partie est souvent nulle avec trois réflexes simples. D'abord, place ton roi directement <strong>devant le pion</strong>, sur sa colonne, pour lui barrer la route."
+     },
+     {
+      "t": "p",
+      "html": "Ensuite, dès que le roi blanc s'avance, prends l'<strong>opposition</strong> face à lui avec une case entre vous. Enfin, quand le pion te pousse en arrière, recule <strong>tout droit</strong> sur la colonne du pion, jamais en diagonale."
+     },
+     {
+      "t": "pos",
+      "fen": "8/4k3/8/4K3/4P3/8/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "e5d5",
+        "g"
+       ],
+       [
+        "e7d7",
+        "v"
+       ],
+       [
+        "e5f5",
+        "g"
+       ],
+       [
+        "e7f7",
+        "v"
+       ]
+      ],
+      "marques": [
+       "e7",
+       "e5!",
+       "e6"
+      ],
+      "legende": "Tu es devant le pion, face au roi blanc, et c'est à lui de jouer : tu as l'opposition. S'il se décale par <span class=\"mv\">Rd5</span>, tu le suis par <span class=\"mv\">Rd7</span> ; par <span class=\"mv\">Rf5</span>, tu réponds <span class=\"mv\">Rf7</span>. Il ne passe pas."
+     },
+     {
+      "t": "seq",
+      "titre": "Reculer tout droit et forcer le pat",
+      "fen": "8/4k3/8/3KP3/8/8/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "e6",
+       "Ke8",
+       "Kd6",
+       "Kd8",
+       "e7+",
+       "Ke8"
+      ],
+      "legendes": [
+       "Les blancs poussent le pion en e6. Tu ne peux plus rester en e7.",
+       "Recule tout droit en e8, sur la colonne du pion. <span class=\"mv\">Rd8</span> et <span class=\"mv\">Rf8</span> perdraient après <span class=\"mv\">Rd6</span>.",
+       "Le roi blanc monte en d6 pour accompagner son pion.",
+       "Seul coup nul : <span class=\"mv\">Rd8</span> prend l'opposition face au roi en d6. Sur <span class=\"mv\">Rf8</span>, <span class=\"mv\">Rd7</span> ferait dame.",
+       "Le pion donne échec en e7.",
+       "Reviens devant le pion par <span class=\"mv\">Re8</span>. Maintenant <span class=\"mv\">Re6</span> fait pat (tu n'as plus aucun coup légal sans être en échec), et tout autre coup te laisse manger le pion."
+      ],
+      "marques": [
+       [
+        "e6",
+        "e7!"
+       ],
+       [
+        "e8"
+       ],
+       [
+        "d6",
+        "d8"
+       ],
+       [
+        "d8",
+        "d6!"
+       ],
+       [
+        "e7",
+        "d8!"
+       ],
+       [
+        "e8",
+        "e7!"
+       ],
+       [
+        "e8",
+        "e6"
+       ]
+      ],
+      "fin": "C'est nulle ! Le roi blanc ne peut ni protéger son pion sans faire pat, ni t'empêcher de le prendre.",
+      "quiz": [
+       "q-p-nulle-1"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "h",
+      "html": "Le piège à éviter"
+     },
+     {
+      "t": "pos",
+      "fen": "8/4k3/4P3/3K4/8/8/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "e7e8",
+        "v"
+       ],
+       [
+        "e7d8",
+        "r"
+       ],
+       [
+        "e7f8",
+        "r"
+       ]
+      ],
+      "marques": [
+       "e8",
+       "d6!"
+      ],
+      "legende": "Quand le pion arrive en e6, ne recule surtout pas en diagonale par <span class=\"mv\">Rd8</span> ou <span class=\"mv\">Rf8</span> ! Les blancs joueraient <span class=\"mv\">Rd6</span>, prendraient le contrôle de e7 et gagneraient. Recule toujours tout droit en e8 pour reprendre l'opposition au coup suivant."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Reste devant le pion et prends l'opposition. Quand tu dois reculer, recule tout droit sur la case devant le pion, jamais en diagonale : tu pourras reprendre l'opposition et sauver la partie par le pat."
+     }
+    ]
+   },
+   {
+    "id": "regle-du-carre",
+    "titre": "La règle du carré",
+    "theme": "p-carre",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Un pion ennemi fonce seul vers la promotion, loin de son roi. Ton roi peut-il le rattraper avant qu'il ne devienne dame ? Pas besoin de calculer chaque coup : utilise la <strong>règle du carré</strong>."
+     },
+     {
+      "t": "p",
+      "html": "Compte les cases du pion jusqu'à sa case de promotion, puis trace dans ta tête un carré de même taille du côté de ton roi. Si ton roi est dans ce carré, ou peut y entrer quand c'est à lui de jouer, il rattrape le pion. S'il reste dehors, le pion file faire dame."
+     },
+     {
+      "t": "pos",
+      "fen": "8/8/8/8/2P5/7k/8/7K b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "h3g4",
+        "v"
+       ],
+       [
+        "h3g3",
+        "r"
+       ]
+      ],
+      "marques": [
+       "c4",
+       "c8",
+       "g8",
+       "g4"
+      ],
+      "legende": "Le pion c4 a quatre pas à faire jusqu'en c8 : son carré est c4-c8-g8-g4. C'est à toi de jouer : seul <span class=\"mv\">Rg4</span> entre dans le carré et rattrape le pion. Sur <span class=\"mv\">Rg3</span>, tu restes dehors et tu arrives trop tard."
+     },
+     {
+      "t": "seq",
+      "titre": "Courir en diagonale dans le carré",
+      "fen": "8/8/8/8/P7/5k2/8/7K b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "Ke4",
+       "a5",
+       "Kd5",
+       "a6",
+       "Kc6",
+       "a7",
+       "Kb7"
+      ],
+      "legendes": [
+       "Le carré du pion a4 est a4-a8-e8-e4. Seul <span class=\"mv\">Re4</span> y entre ! Aller sur le côté par <span class=\"mv\">Re3</span> te laisserait hors du carré.",
+       "Le pion avance en a5 : le carré rétrécit en a5-a8-d8-d5.",
+       "Continue en diagonale par <span class=\"mv\">Rd5</span> pour rester dans le nouveau carré.",
+       "Le pion pousse en a6 : le carré devient a6-a8-c8-c6.",
+       "Encore en diagonale : <span class=\"mv\">Rc6</span> suit le coin du carré.",
+       "Dernière case avant la promotion.",
+       "Tu arrives en b7 juste à temps : tu attaques le pion et tu contrôles a8."
+      ],
+      "marques": [
+       [
+        "a4",
+        "a8",
+        "e8",
+        "e4"
+       ],
+       [
+        "a5",
+        "a8",
+        "d8",
+        "d5"
+       ],
+       [
+        "d5"
+       ],
+       [
+        "a6",
+        "a8",
+        "c8",
+        "c6"
+       ],
+       [
+        "c6"
+       ],
+       [
+        "a7",
+        "a8",
+        "b8",
+        "b7"
+       ],
+       [
+        "b7",
+        "a7!",
+        "a8"
+       ],
+       [
+        "b7",
+        "a7!",
+        "a8"
+       ]
+      ],
+      "fin": "Aux échecs, la diagonale va aussi vite que la ligne droite. Si les blancs jouent <span class=\"mv\">a8=D+</span>, tu prends par <span class=\"mv\">Rxa8</span> : c'est nulle.",
+      "quiz": [
+       "q-p-carre-1"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "h",
+      "html": "Le piège à éviter"
+     },
+     {
+      "t": "pos",
+      "fen": "8/8/8/8/6k1/8/P7/7K w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "a2a4",
+        "g"
+       ],
+       [
+        "g4f5",
+        "r"
+       ]
+      ],
+      "marques": [
+       "a4",
+       "a8",
+       "e8",
+       "e4",
+       "g4!"
+      ],
+      "legende": "Méfie-toi d'un pion encore sur sa case de départ ! Un pion en a2 peut avancer de deux cases d'un coup par <span class=\"mv\">a4</span>. Trace donc son carré depuis a3, jamais depuis a2. Ici, après <span class=\"mv\">a4</span>, le carré est a4-e8 : ton roi en g4 ne peut plus y entrer."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Trace le carré du pion (du pion à sa case de promotion, et autant de colonnes sur le côté). Si ton roi peut y entrer, va droit vers la case de promotion, en diagonale s'il le faut. Pour un pion encore sur sa case de départ, trace le carré une rangée plus haut."
+     }
+    ]
+   },
+   {
+    "id": "pion-de-la-tour",
+    "titre": "Le pion de la tour",
+    "theme": "p-tour",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Les pions des colonnes a et h s'appellent les <strong>pions de la tour</strong>. C'est la grande exception des finales de pions : ils sont beaucoup plus faciles à annuler, car le bord de l'échiquier empêche le roi attaquant de déborder des deux côtés."
+     },
+     {
+      "t": "p",
+      "html": "Contre un pion de la tour, oublie l'opposition : il te suffit d'atteindre le <strong>coin de promotion</strong> (a8 ou h8) avec ton roi, ou de garder le roi adverse enfermé devant son propre pion."
+     },
+     {
+      "t": "pos",
+      "fen": "2k5/K7/P7/8/8/8/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "c8c7",
+        "v"
+       ]
+      ],
+      "marques": [
+       "c8",
+       "c7",
+       "a7!"
+      ],
+      "legende": "Ici, tu n'es même pas dans le coin, mais c'est déjà nul ! En faisant des allers-retours entre c8 et c7, tu enfermes le roi blanc devant son pion. S'il sort par <span class=\"mv\">Rb6</span>, tu files en b8 puis en a8 : il ne peut pas gagner."
+     },
+     {
+      "t": "seq",
+      "titre": "Filer dans le coin et annuler",
+      "fen": "3k4/8/2K5/P7/8/8/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "Kc8",
+       "a6",
+       "Kb8",
+       "Kb6",
+       "Ka8"
+      ],
+      "legendes": [
+       "Fonce vers le coin a8 par <span class=\"mv\">Rc8</span> ! Tout coup vers l'autre côté (<span class=\"mv\">Re8</span> ou <span class=\"mv\">Re7</span>) laisserait le pion courir à la dame.",
+       "Le pion blanc avance en a6.",
+       "Encore un pas vers le coin : <span class=\"mv\">Rb8</span>. Revenir par <span class=\"mv\">Rd8</span> perdrait aussitôt sur <span class=\"mv\">a7</span>.",
+       "Le roi blanc approche pour tenter de te chasser.",
+       "Tu t'installes dans le coin par <span class=\"mv\">Ra8</span> ! Maintenant les blancs ne peuvent plus te déloger."
+      ],
+      "marques": [
+       [
+        "c8",
+        "a8"
+       ],
+       [
+        "a6",
+        "b8"
+       ],
+       [
+        "b8",
+        "a8"
+       ],
+       [
+        "b6",
+        "a8"
+       ],
+       [
+        "a8",
+        "a6!"
+       ],
+       [
+        "a8",
+        "a7",
+        "a6!"
+       ]
+      ],
+      "fin": "Position nulle : si les blancs poussent <span class=\"mv\">a7</span>, tu es pat ; si leur roi quitte b6, tu joues <span class=\"mv\">Ra7</span> et tu manges le pion.",
+      "quiz": [
+       "q-p-tour-1"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "h",
+      "html": "Le piège à éviter"
+     },
+     {
+      "t": "pos",
+      "fen": "6k1/8/6KP/8/8/8/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "fleches": [
+       [
+        "g8h8",
+        "v"
+       ],
+       [
+        "g8f8",
+        "r"
+       ],
+       [
+        "h6h7",
+        "g"
+       ]
+      ],
+      "marques": [
+       "h8",
+       "f8!"
+      ],
+      "legende": "Même règle pour le pion h ! Ne t'écarte jamais du coin par <span class=\"mv\">Rf8</span> : les blancs pousseraient <span class=\"mv\">h7</span> et feraient dame en h8. Entre dans le coin par <span class=\"mv\">Rh8</span> et laisse le pat sauver ta partie."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Contre un pion de la tour (colonne a ou h), atteindre le coin de promotion ou rester enfermé devant suffit pour annuler : le roi adverse ne peut pas t'en chasser sans faire pat."
+     }
+    ]
+   },
+   {
+    "id": "course-de-pions",
+    "titre": "La course de pions",
+    "theme": "p-course",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Quand chaque camp a un pion lancé vers la promotion et que les rois sont trop loin pour les arrêter, c'est une <strong>course de pions</strong>. Premier réflexe : compte combien de coups il faut à chaque pion pour atteindre la dame."
+     },
+     {
+      "t": "p",
+      "html": "Mais arriver en même temps ne donne pas forcément une partie nulle. Vérifie deux choses avant de courir : est-ce que l'un des deux promeut <strong>avec échec</strong>, et est-ce que la nouvelle dame peut <strong>gagner celle d'en face</strong> tout de suite ?"
+     },
+     {
+      "t": "pos",
+      "fen": "Q7/8/8/8/8/5k2/2K5/7q b - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "a8h1",
+        "v"
+       ]
+      ],
+      "marques": [
+       "a8",
+       "f3!",
+       "h1!"
+      ],
+      "legende": "Les noirs viennent de faire dame en h1, mais tu viens de promouvoir en a8 avec échec ! Sur la grande diagonale a8-h1, ta dame attaque le roi en f3 et, derrière lui, la dame noire en h1. Le roi noir doit bouger, et tu joues <span class=\"mv\">Dxh1</span>."
+     },
+     {
+      "t": "seq",
+      "titre": "Promouvoir avec échec sur la grande diagonale",
+      "fen": "8/8/8/P7/7p/5k2/2K5/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "a6",
+       "h3",
+       "a7",
+       "h2",
+       "a8=Q+"
+      ],
+      "legendes": [
+       "Compte les coups : trois pour toi (a6, a7, a8), trois pour les noirs (h3, h2, h1). Comme c'est à toi de jouer, fonce tout de suite par <span class=\"mv\">a6</span> !",
+       "Le pion noir court vers h1.",
+       "Tu continues sans perdre un temps : <span class=\"mv\">a7</span>.",
+       "Les noirs ne sont plus qu'à une case de la dame.",
+       "<span class=\"mv\">a8=D+</span> ! Tu arrives le premier avec échec au roi en f3. Choisir une tour ou un cavalier laisserait les noirs faire dame, et un fou ne donnerait que nulle."
+      ],
+      "marques": [
+       [
+        "a6",
+        "a8"
+       ],
+       [
+        "h3",
+        "h1!"
+       ],
+       [
+        "a7",
+        "a8"
+       ],
+       [
+        "h2",
+        "h1!"
+       ],
+       [
+        "a8",
+        "f3!",
+        "h1!"
+       ],
+       [
+        "a8",
+        "f3!",
+        "h1!"
+       ]
+      ],
+      "fin": "Échec ! Le roi noir doit quitter la grande diagonale, et ta dame garde la case h1 : le pion noir ne fera jamais dame, et il tombera bientôt.",
+      "quiz": [
+       "q-p-course-1"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "h",
+      "html": "Le piège à éviter"
+     },
+     {
+      "t": "pos",
+      "fen": "8/6k1/8/P7/8/7p/4K3/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "a5a6",
+        "r"
+       ],
+       [
+        "e2f2",
+        "v"
+       ]
+      ],
+      "marques": [
+       "h3!",
+       "f2",
+       "a5"
+      ],
+      "legende": "Ne te lance pas dans une course perdue ! Si tu pousses <span class=\"mv\">a6</span>, les noirs font dame en deux coups (<span class=\"mv\">…h2</span>, <span class=\"mv\">…h1=D</span>) et surveillent a8. Vérifie d'abord le carré du pion noir : <span class=\"mv\">Rf2</span> l'arrête, alors que le roi noir est trop loin de ton pion a5."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Compte les coups jusqu'à la promotion des deux côtés. Celui qui promeut le premier avec échec, ou qui gagne la nouvelle dame adverse, l'emporte. Et vérifie toujours si ton roi peut rattraper le pion adverse grâce au carré."
+     }
+    ]
+   },
+   {
+    "id": "pions-bloques",
+    "titre": "Pions bloqués, opposition et triangulation",
+    "theme": "p-bloques",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Souvent, deux pions se retrouvent nez à nez, bloqués l'un contre l'autre. Aucun des deux ne peut avancer : le but est alors d'amener ton roi pour <strong>gagner le pion adverse</strong>."
+     },
+     {
+      "t": "p",
+      "html": "Les cases clés se jouent à un temps près, grâce à l'opposition. Et si tu veux passer ton tour pour que ce soit à l'adversaire de bouger ? Utilise la <strong>triangulation</strong> : ton roi parcourt un petit triangle de trois cases pour revenir au même endroit en ayant perdu un temps."
+     },
+     {
+      "t": "pos",
+      "fen": "8/4k3/2p5/2P1K3/8/8/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "e7f7",
+        "g"
+       ],
+       [
+        "e5d6",
+        "v"
+       ]
+      ],
+      "marques": [
+       "d6",
+       "f6",
+       "c6!"
+      ],
+      "legende": "Les pions c5 et c6 sont bloqués. Tu as l'opposition en e5 et c'est aux noirs de bouger : sur <span class=\"mv\">…Rf7</span>, tu entres par <span class=\"mv\">Rd6</span> et tu manges c6 ; sur <span class=\"mv\">…Rd7</span>, tu passes par <span class=\"mv\">Rf6</span> pour contourner par derrière."
+     },
+     {
+      "t": "seq",
+      "titre": "Prendre l'opposition pour manger le pion",
+      "fen": "8/4k3/2p5/2P5/3K4/8/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Ke5",
+       "Kf7",
+       "Kd6"
+      ],
+      "legendes": [
+       "Seul coup gagnant : <span class=\"mv\">Re5</span> prend l'opposition face au roi noir. Tout autre coup laisserait les noirs entrer en e6 et tenir leur pion.",
+       "Le roi noir est obligé de quitter e7.",
+       "Tu attaques aussitôt le pion c6 par <span class=\"mv\">Rd6</span> ! Reculer en d4 ou en e4 permettrait encore <span class=\"mv\">…Re6</span>."
+      ],
+      "marques": [
+       [
+        "e5",
+        "e7!"
+       ],
+       [
+        "d6",
+        "c6!"
+       ],
+       [
+        "d6",
+        "c6!"
+       ],
+       [
+        "d6",
+        "c6!",
+        "c5"
+       ]
+      ],
+      "fin": "Le pion c6 tombe au coup suivant, et ton pion c5 file tout droit à la dame.",
+      "quiz": [
+       "q-p-bloques-1"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "h",
+      "html": "Le piège à éviter"
+     },
+     {
+      "t": "p",
+      "html": "Ne joue pas un coup d'attente qui laisse le roi adverse avancer, comme <span class=\"mv\">Re4</span> au lieu de <span class=\"mv\">Re5</span> : après <span class=\"mv\">…Re6</span>, c'est lui qui a l'opposition, et tu ne passes plus. Et pour perdre un temps, fais un vrai triangle de trois cases, pas un simple aller-retour sur deux cases."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Quand les pions sont bloqués, ton objectif est de manger le pion adverse. Prends l'opposition pour forcer le passage, et si l'opposition n'est pas à toi, perds un temps avec ton roi en triangle."
+     }
+    ]
+   },
+   {
+    "id": "deux-pions-contre-un",
+    "titre": "Deux pions contre un",
+    "theme": "p-deux-un",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Avec deux pions contre un, tu as une arme redoutable : le <strong>pion passé éloigné</strong>. Un pion passé est un pion qu'aucun pion adverse ne peut plus bloquer ; éloigné veut dire qu'il se trouve loin des autres pions."
+     },
+     {
+      "t": "p",
+      "html": "L'idée est simple et très efficace : tu avances ce pion passé pour <strong>détourner le roi adverse</strong>. Pendant qu'il court manger cet appât, ton roi traverse l'échiquier, mange le dernier pion noir et accompagne ton autre pion jusqu'à la dame."
+     },
+     {
+      "t": "pos",
+      "fen": "8/8/3k4/P5p1/6P1/5K2/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "a5a6",
+        "v"
+       ],
+       [
+        "d6c6",
+        "g"
+       ],
+       [
+        "f3e4",
+        "v"
+       ]
+      ],
+      "marques": [
+       "a5",
+       "g5!"
+      ],
+      "legende": "Ton pion a5 est un pion passé éloigné. En poussant <span class=\"mv\">a6</span>, tu obliges le roi noir à partir en c6 pour l'arrêter. Dès qu'il s'éloigne, ton roi fonce par <span class=\"mv\">Re4</span>, puis <span class=\"mv\">Rf5</span>, pour manger le pion g5 et faire dame avec g4."
+     },
+     {
+      "t": "seq",
+      "titre": "Lâcher l'appât et courir manger",
+      "fen": "8/8/1P1k4/8/7p/5K1P/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Kc6",
+       "Kg4",
+       "Kxb6",
+       "Kxh4"
+      ],
+      "legendes": [
+       "Le roi noir accourt en c6 pour stopper ton pion passé b6.",
+       "Abandonne le pion b6 ! Seul <span class=\"mv\">Rg4</span> gagne, en fonçant tout de suite sur le pion h4. Pousser <span class=\"mv\">b7</span> ou jouer <span class=\"mv\">Rf4</span> perdrait un temps et laisserait le roi noir revenir dans le coin h8.",
+       "Les noirs mangent l'appât en b6, très loin du côté roi.",
+       "Tu manges aussitôt par <span class=\"mv\">Rxh4</span> ! Hésiter d'un seul coup permettrait aux noirs de revenir annuler."
+      ],
+      "marques": [
+       [
+        "c6",
+        "b6!"
+       ],
+       [
+        "g4",
+        "h4!"
+       ],
+       [
+        "b6",
+        "h4!"
+       ],
+       [
+        "h4",
+        "h3",
+        "g7"
+       ],
+       [
+        "h4",
+        "h3",
+        "g7"
+       ]
+      ],
+      "fin": "Tu gagnes d'un temps : après <span class=\"mv\">…Rc6</span> <span class=\"mv\">Rg5</span> <span class=\"mv\">…Rd7</span> <span class=\"mv\">Rg6</span> <span class=\"mv\">…Re7</span> <span class=\"mv\">Rg7</span>, ton roi contrôle la case h8 et ton pion h3 devient dame.",
+      "quiz": [
+       "q-p-deux-un-1"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "h",
+      "html": "Le piège à éviter"
+     },
+     {
+      "t": "pos",
+      "fen": "8/8/1Pk5/8/7p/5K1P/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "fleches": [
+       [
+        "b6b7",
+        "r"
+       ],
+       [
+        "f3f4",
+        "r"
+       ],
+       [
+        "f3g4",
+        "v"
+       ]
+      ],
+      "marques": [
+       "h4"
+      ],
+      "legende": "Le piège : vouloir sauver l'appât. Sur <span class=\"mv\">b7</span>, les noirs prennent par <span class=\"mv\">…Rxb7</span> et leur roi revient à temps dans le coin h8 ; sur <span class=\"mv\">Rf4</span>, tu perds un temps et c'est nulle aussi. Seul <span class=\"mv\">Rg4</span> gagne : laisse b6 et fonce sur h4."
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Crée un pion passé éloigné et sers-t'en comme appât pour attirer le roi adverse. N'hésite pas à le sacrifier : dès que le roi adverse s'éloigne, fonce manger ses pions et promeus le tien."
+     }
+    ]
+   }
+  ],
+  "variantes": {},
+  "quiz": [
+   {
+    "id": "q-p-gain-1",
+    "titre": "Cases clés et opposition",
+    "fen": "8/8/5k2/8/3K4/4P3/8/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Kd5",
+     "Ke7",
+     "Ke5"
+    ],
+    "legendes": [
+     "Ton pion est en e3 : ses cases clés sont d5, e5 et f5. Avec <span class=\"mv\">Rd5</span>, tu entres dessus. Pousser <span class=\"mv\">e4</span> ou jouer <span class=\"mv\">Re4</span> laisserait les noirs répondre <span class=\"mv\">…Re6</span> et annuler.",
+     "Le roi noir recule en e7 pour défendre la 6e rangée.",
+     "Seul coup gagnant : <span class=\"mv\">Re5</span> prend l'opposition. Les deux rois se font face, et c'est aux noirs de céder."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    }
+   },
+   {
+    "id": "q-p-nulle-1",
+    "titre": "Reculer tout droit et forcer le pat",
+    "fen": "8/4k3/8/3KP3/8/8/8/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "e6",
+     "Ke8",
+     "Kd6",
+     "Kd8",
+     "e7+",
+     "Ke8"
+    ],
+    "legendes": [
+     "Les blancs poussent le pion en e6. Tu ne peux plus rester en e7.",
+     "Recule tout droit en e8, sur la colonne du pion. <span class=\"mv\">Rd8</span> et <span class=\"mv\">Rf8</span> perdraient après <span class=\"mv\">Rd6</span>.",
+     "Le roi blanc monte en d6 pour accompagner son pion.",
+     "Seul coup nul : <span class=\"mv\">Rd8</span> prend l'opposition face au roi en d6. Sur <span class=\"mv\">Rf8</span>, <span class=\"mv\">Rd7</span> ferait dame.",
+     "Le pion donne échec en e7.",
+     "Reviens devant le pion par <span class=\"mv\">Re8</span>. Maintenant <span class=\"mv\">Re6</span> fait pat (tu n'as plus aucun coup légal sans être en échec), et tout autre coup te laisse manger le pion."
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   },
+   {
+    "id": "q-p-carre-1",
+    "titre": "Courir en diagonale dans le carré",
+    "fen": "8/8/8/8/P7/5k2/8/7K b - - 0 1",
+    "debut": [],
+    "coups": [
+     "Ke4",
+     "a5",
+     "Kd5",
+     "a6",
+     "Kc6",
+     "a7",
+     "Kb7"
+    ],
+    "legendes": [
+     "Le carré du pion a4 est a4-a8-e8-e4. Seul <span class=\"mv\">Re4</span> y entre ! Aller sur le côté par <span class=\"mv\">Re3</span> te laisserait hors du carré.",
+     "Le pion avance en a5 : le carré rétrécit en a5-a8-d8-d5.",
+     "Continue en diagonale par <span class=\"mv\">Rd5</span> pour rester dans le nouveau carré.",
+     "Le pion pousse en a6 : le carré devient a6-a8-c8-c6.",
+     "Encore en diagonale : <span class=\"mv\">Rc6</span> suit le coin du carré.",
+     "Dernière case avant la promotion.",
+     "Tu arrives en b7 juste à temps : tu attaques le pion et tu contrôles a8."
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   },
+   {
+    "id": "q-p-tour-1",
+    "titre": "Filer dans le coin et annuler",
+    "fen": "3k4/8/2K5/P7/8/8/8/8 b - - 0 1",
+    "debut": [],
+    "coups": [
+     "Kc8",
+     "a6",
+     "Kb8",
+     "Kb6",
+     "Ka8"
+    ],
+    "legendes": [
+     "Fonce vers le coin a8 par <span class=\"mv\">Rc8</span> ! Tout coup vers l'autre côté (<span class=\"mv\">Re8</span> ou <span class=\"mv\">Re7</span>) laisserait le pion courir à la dame.",
+     "Le pion blanc avance en a6.",
+     "Encore un pas vers le coin : <span class=\"mv\">Rb8</span>. Revenir par <span class=\"mv\">Rd8</span> perdrait aussitôt sur <span class=\"mv\">a7</span>.",
+     "Le roi blanc approche pour tenter de te chasser.",
+     "Tu t'installes dans le coin par <span class=\"mv\">Ra8</span> ! Maintenant les blancs ne peuvent plus te déloger."
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   },
+   {
+    "id": "q-p-course-1",
+    "titre": "Promouvoir avec échec sur la grande diagonale",
+    "fen": "8/8/8/P7/7p/5k2/2K5/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "a6",
+     "h3",
+     "a7",
+     "h2",
+     "a8=Q+"
+    ],
+    "legendes": [
+     "Compte les coups : trois pour toi (a6, a7, a8), trois pour les noirs (h3, h2, h1). Comme c'est à toi de jouer, fonce tout de suite par <span class=\"mv\">a6</span> !",
+     "Le pion noir court vers h1.",
+     "Tu continues sans perdre un temps : <span class=\"mv\">a7</span>.",
+     "Les noirs ne sont plus qu'à une case de la dame.",
+     "<span class=\"mv\">a8=D+</span> ! Tu arrives le premier avec échec au roi en f3. Choisir une tour ou un cavalier laisserait les noirs faire dame, et un fou ne donnerait que nulle."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     [
+      "c2d3",
+      "c2d2"
+     ],
+     null,
+     [
+      "c2d3",
+      "c2d2"
+     ],
+     null,
+     [
+      "c2d3",
+      "c2d2"
+     ]
+    ]
+   },
+   {
+    "id": "q-p-bloques-1",
+    "titre": "Prendre l'opposition pour manger le pion",
+    "fen": "8/4k3/2p5/2P5/3K4/8/8/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Ke5",
+     "Kf7",
+     "Kd6"
+    ],
+    "legendes": [
+     "Seul coup gagnant : <span class=\"mv\">Re5</span> prend l'opposition face au roi noir. Tout autre coup laisserait les noirs entrer en e6 et tenir leur pion.",
+     "Le roi noir est obligé de quitter e7.",
+     "Tu attaques aussitôt le pion c6 par <span class=\"mv\">Rd6</span> ! Reculer en d4 ou en e4 permettrait encore <span class=\"mv\">…Re6</span>."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     null,
+     null,
+     [
+      "e5f5"
+     ]
+    ]
+   },
+   {
+    "id": "q-p-deux-un-1",
+    "titre": "Lâcher l'appât et courir manger",
+    "fen": "8/8/1P1k4/8/7p/5K1P/8/8 b - - 0 1",
+    "debut": [],
+    "coups": [
+     "Kc6",
+     "Kg4",
+     "Kxb6",
+     "Kxh4"
+    ],
+    "legendes": [
+     "Le roi noir accourt en c6 pour stopper ton pion passé b6.",
+     "Abandonne le pion b6 ! Seul <span class=\"mv\">Rg4</span> gagne, en fonçant tout de suite sur le pion h4. Pousser <span class=\"mv\">b7</span> ou jouer <span class=\"mv\">Rf4</span> perdrait un temps et laisserait le roi noir revenir dans le coin h8.",
+     "Les noirs mangent l'appât en b6, très loin du côté roi.",
+     "Tu manges aussitôt par <span class=\"mv\">Rxh4</span> ! Hésiter d'un seul coup permettrait aux noirs de revenir annuler."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    }
+   }
+  ]
+ },
+ {
   "id": "finales-tours",
   "type": "finale",
   "titre": "Les finales de tours",
