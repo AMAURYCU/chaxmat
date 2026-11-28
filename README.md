@@ -32,11 +32,13 @@ Everything runs on your computer: no account, no remote server, no ads.
   “against the Sicilian”), play it against a bot set to your level, then get a review
   focused on that opening. Ask for tactics (“forks and pins”) and the bot now and then
   leaves you a chance to find, with a level per motif; ask for endgames and it trades
-  down. The bot picks its moves like players of your rating (blunders, castling, opening book), and may resign.
-- **Personal bot**: it fetches all your games, has Stockfish score your opponents’
-  possible moves, and learns how they choose (captures, checks, castling, whether they
-  advance or retreat, what they miss, when they blunder). Then it plays like them, and
-  every import retrains it.
+  down. The bot plays like a human of your rating: its moves come from Maia3, a neural
+  network trained on millions of human games, running inside the app; Stockfish looks
+  after tactical chances, resigning and stalemates. It may resign.
+- **Personal bot**: it fetches all your games, learns your opponents’ opening book and
+  finds the Maia3 level that best predicts their moves. It does the same with your own
+  moves: the **mirror bot** plays like you. A few minutes, without Stockfish; later
+  imports keep it up to date.
 - **Checkmates and endgames**: 35 themes (basic mates, king and pawn, the square,
   Lucena, Philidor, queen against pawn, queen against rook, and advanced endings up to
   7 pieces…), each a non-trivial random position to win or to hold against perfect

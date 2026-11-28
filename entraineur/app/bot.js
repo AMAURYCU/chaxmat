@@ -1104,11 +1104,51 @@
     for (const m of ['modele', 'regle']) out[m] = Object.fromEntries(['ll', 'top1', 'top3', 'gaffesPrevues', 'gaffesObservees'].map(c => [c, moy(res[m], c)]));
     return out;
   }
+  /* Filet de sécurité commun aux deux moteurs : dans des parties entières
+     contre lui-même, le bot jouait parfois pat avec un mat en un disponible
+     et sous-promouvait une fois sur neuf (contre une sur soixante-dix chez
+     les humains). On annule la probabilité du pat dès qu'un avantage décisif
+     existe (≥ 300), ainsi que celle d'une sous-promotion quand la dame sur
+     la même case fait au moins presque aussi bien (≥ cp − 50), puis on
+     renormalise (ou on rend `p` tel quel si tout tombe à zéro). */
+  function filet(fen, ucis, cps, p) {
+    if (!ucis || !ucis.length || !cps || !p || p.length !== ucis.length) return p;
+    const out = p.slice();
+    const meilleur = cps.reduce((a, v) => (v > a ? v : a), -Infinity);
+    if (meilleur >= 300) {
+      for (let i = 0; i < ucis.length; i++) {
+        if (!(out[i] > 0)) continue;
+        const j = new Echecs(fen);
+        if (jouerUci(j, ucis[i]) && j.isStalemate()) out[i] = 0;
+      }
+    }
+    const dames = new Map();
+    for (let i = 0; i < ucis.length; i++) {
+      const u = ucis[i];
+      if (u && u.length === 5 && u[4] === 'q') dames.set(u.slice(0, 4), cps[i]);
+    }
+    for (let i = 0; i < ucis.length; i++) {
+      if (!(out[i] > 0)) continue;
+      const u = ucis[i];
+      if (u && u.length === 5 && u[4] !== 'q') {
+        const cpDame = dames.get(u.slice(0, 4));
+        if (cpDame !== undefined && cpDame >= cps[i] - 50) out[i] = 0;
+      }
+    }
+    let somme = 0;
+    for (let i = 0; i < out.length; i++) {
+      if (!(out[i] > 0)) out[i] = 0;
+      else somme += out[i];
+    }
+    if (!(somme > 0)) return p;
+    return out.map(v => v / somme);
+  }
   /* Le tirage du coup, d'après les probabilités. `reglage` (thème « finales ») :
      le bot échange volontiers (une prise que l'adversaire reprend aussitôt),
      surtout les dames, et se trompe deux fois moins avant d'y être, pour
      que la partie arrive jusqu'à la finale. Renvoie { uci, sorte, perte }. */
   function tirerCoup(t, p, fen, alea, reglage) {
+    p = filet(fen, t.ucis, t.lignes.map(l => l.cp), p);
     if (reglage && reglage.simplifier) {
       p = p.slice();
       t.ucis.forEach((u, j) => {
@@ -1241,7 +1281,7 @@
   }
 
   racine.Bot = {
-    LIVRE, normaliser, comprendre, arbre, cleDe, lignesDe, positionsDef, varianteSuivie, tirer,
+    LIVRE, normaliser, comprendre, arbre, cleDe, lignesDe, positionsDef, varianteSuivie, tirer, filet,
     cible, choisir, attrait, tempsReflexion, probaAbandon, REF, PENTE,
     MODELE_STD, probasStandard, ajusterElo, suitLivre, viseUnePiece,
     THEMES, motifsDuCoup, occasions, choisirOccasion, majNiveau,

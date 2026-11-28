@@ -18,6 +18,7 @@ const ajouterA = (z, ...kids) => z.append(...kids.filter(k => k !== null && k !=
 
 const NOEUDS_BOT = 150000;
 const ELO_MIN = 200, ELO_MAX = 2000;
+const DELAI_ATTENTE_MAIA = 8000;
 const PENDULES = { '300+0': { base: 300, inc: 0 }, '600+0': { base: 600, inc: 0 },
   '900+10': { base: 900, inc: 10 }, '1800+0': { base: 1800, inc: 0 } };
 const BASE_SANS_PENDULE = 36000;      // pendule virtuelle des parties sans pendule (10 h)
@@ -29,6 +30,7 @@ const J = {
   durees: [], indices: 0, sortie: null, eloManuel: false, fin: null,
   motifs: new Set(), finales: false, occasions: [], occasionEnCours: null, dernierCadeau: -99,
   perso: null, persoType: null,
+  maiaElo: null, maiaEloAdv: null, moteurBot: null, maiaPanne: null,
 };
 /* Les occasions tactiques : au plus une fois tous les ATTENTE_CADEAU demi-coups
    (davantage quand tu maîtrises le motif), et pas à chaque fois qu'elle est
@@ -120,27 +122,42 @@ function majEloAuto() {
   $('#jouer-elo').value = a.elo;
   majElo(a.elo);
 }
+function niveauMaiaPerso(adv, bp) {
+  if (!bp || adv === 'standard') return null;
+  if (adv === 'miroir') return bp.miroir ? bp.miroir.elo : null;
+  if (!bp.maia) return null;
+  return adv === 'coriace' ? bp.maia.eloCoriace : bp.maia.elo;
+}
 function majElo(v) {
   J.elo = v;
   $('#jouer-elo-val').textContent = '≈ ' + v;
   const aide = $('#jouer-elo-aide'); aide.innerHTML = '';
   const a = J.auto || eloAuto();
-  const perso = adversaireChoisi() !== 'standard';
+  const adv = adversaireChoisi(), perso = adv !== 'standard';
+  const bp = perso && typeof botPerso === 'function' ? botPerso() : null;
+  const maiaNiv = typeof Maia !== 'undefined' && Maia.disponible() ? niveauMaiaPerso(adv, bp) : null;
   ajouterA(aide,
     J.eloManuel && v !== a.elo ? tx('Ton niveau : {0}. ', [a.elo]) : texteAuto(a) + ' ',
-    perso ? tx('Le bot personnalisé joue comme tes adversaires ; la force décale un peu son jeu, comme il a vu leurs coups changer avec leur Elo.')
-      : tx('Le bot fait autant de gaffes, d’erreurs et d’imprécisions qu’un joueur de ce niveau, mesuré sur des parties rapides chess.com.'),
+    maiaNiv !== null ? tx('Ce bot a son propre niveau Maia ({0}) : le curseur de force n’est pas utilisé.', [maiaNiv])
+      : perso ? tx('Le bot personnalisé joue comme tes adversaires ; la force décale un peu son jeu, comme il a vu leurs coups changer avec leur Elo.')
+        : tx('Le bot fait autant de gaffes, d’erreurs et d’imprécisions qu’un joueur de ce niveau, mesuré sur des parties rapides chess.com.'),
     v > 500 && !perso ? tx(' Au-delà de 500, c’est une estimation.') : '',
     J.eloManuel && v !== a.elo ? el('button', { class: 'lien', onclick: () => { J.eloManuel = false; majEloAuto(); } }, tx('Revenir à ton niveau')) : null);
 }
 
-/* standard, perso ou coriace (ces deux-là seulement si le bot personnalisé existe) */
+/* standard, perso, coriace ou miroir (ces trois-là seulement si disponibles) */
+function adversaireValide(v, bp) {
+  if (!bp || v === 'standard') return 'standard';
+  if (v === 'miroir') return bp.miroir ? 'miroir' : 'standard';
+  return v === 'perso' || v === 'coriace' ? v : 'standard';
+}
 function adversaireChoisi() {
   const s = $('#jouer-adversaire');
   const v = s ? s.value : 'standard';
-  return v !== 'standard' && typeof botPerso === 'function' && botPerso() ? v : 'standard';
+  const bp = typeof botPerso === 'function' ? botPerso() : null;
+  return adversaireValide(v, bp);
 }
-const NOMS_ADVERSAIRES = () => ({ perso: tx('ton bot personnalisé'), coriace: tx('ton bot coriace') });
+const NOMS_ADVERSAIRES = () => ({ perso: tx('ton bot personnalisé'), coriace: tx('ton bot coriace'), miroir: tx('ton bot miroir') });
 /* Ce que voit le bot : la force réglée et sa pendule. */
 function contextePerso() {
   return { elo: J.elo, reste: J.pendule ? J.temps[J.jeu.turn()] / 1000 : null };
@@ -252,7 +269,8 @@ function nomTheme(p) {
   return morceaux.length ? morceaux.join(' · ') : tx('partie libre');
 }
 const tagBot = (p) => (p.bot && p.bot.perso === 'coriace' ? tx('bot coriace {0}', [p.eloAdv])
-  : p.bot && p.bot.perso ? tx('bot perso {0}', [p.eloAdv]) : tx('bot {0}', [p.eloAdv]));
+  : p.bot && p.bot.perso === 'miroir' ? tx('bot miroir {0}', [p.eloAdv])
+    : p.bot && p.bot.perso ? tx('bot perso {0}', [p.eloAdv]) : tx('bot {0}', [p.eloAdv]));
 function textePendule(pd) {
   if (!pd) return tx('sans pendule');
   return pd.inc ? tx('{0} min + {1} s', [pd.base / 60, pd.inc]) : tx('{0} min', [pd.base / 60]);
@@ -309,25 +327,51 @@ function lancerPartie(opts) {
   const rep = themeOk ? repLie(r) : null;
   const exemple = entree && entree.rep ? (window.REPS_INITIAUX || []).find(x => x.id === entree.rep) : null;
   /* partie libre : le bot pioche ses premiers coups dans tout le livre */
-  /* bot personnalisé : ses poids ; en partie libre, il ouvre comme tes adversaires */
-  const adv = opts.adversaire && opts.adversaire !== 'standard' && typeof botPerso === 'function' && botPerso() ? opts.adversaire
-    : (opts.adversaire ? 'standard' : adversaireChoisi());
-  const bp = adv !== 'standard' ? botPerso() : null;
-  J.perso = bp ? (adv === 'coriace' ? bp.mc || { w: bp.wc } : bp.m || { w: bp.w }) : null;
+  /* bot personnalisé / miroir : en partie libre, il ouvre avec le livre appris */
+  const bpBrut = typeof botPerso === 'function' ? botPerso() : null;
+  const adv = opts.adversaire ? adversaireValide(opts.adversaire, bpBrut) : adversaireChoisi();
+  const bp = adv !== 'standard' ? bpBrut : null;
+  J.perso = bp ? (adv === 'coriace' ? (bp.mc || (bp.wc ? { w: bp.wc } : null))
+    : adv === 'perso' ? (bp.m || (bp.w ? { w: bp.w } : null)) : null) : null;
   J.persoType = bp ? adv : null;
-  const livreAdv = bp ? Bot.arbreDuLivre(bp.livre, adv === 'coriace') : null;
+  const livreAdv = bp
+    ? (adv === 'miroir' ? (bp.miroir ? Bot.arbreDuLivre(bp.miroir.livre) : null) : Bot.arbreDuLivre(bp.livre, adv === 'coriace'))
+    : null;
   J.arbre = themeOk
     ? Bot.arbre({ entree, ligne: r.ligne, aretesRep: rep ? rep.aretes : null, aretesExemple: exemple && !rep ? exemple.aretes : null })
     : (livreAdv && livreAdv.size ? livreAdv : Bot.arbre({ entree: { lignes: Bot.LIVRE.flatMap(e => e.lignes) }, ligne: null }));
+  const elo = opts.elo || J.elo;
+  const maiaOk = typeof Maia !== 'undefined' && Maia.disponible();
+  let maiaElo = null;
+  if (maiaOk) {
+    if (adv === 'standard') maiaElo = Maia.eloDepuisChesscom(elo);
+    else if (adv === 'perso' && bp.maia) maiaElo = bp.maia.elo;
+    else if (adv === 'coriace' && bp.maia) maiaElo = bp.maia.eloCoriace;
+    else if (adv === 'miroir' && bp.miroir) maiaElo = bp.miroir.elo;
+  }
+  const maiaEloAdv = maiaOk ? Maia.eloDepuisChesscom(eloAuto().elo) : null;
+  const jeton = J.jeton + 1;
   Object.assign(J, {
-    jeu: new Chess(), enCours: true, botPense: false, jeton: J.jeton + 1, camp,
-    elo: opts.elo || J.elo, entree, ligne: themeOk ? r.ligne : null, rep, libre: !themeOk,
+    jeu: new Chess(), enCours: true, botPense: false, jeton, camp,
+    elo, entree, ligne: themeOk ? r.ligne : null, rep, libre: !themeOk,
     motifs, finales, occasions: [], occasionEnCours: null, dernierCadeau: -99,
     niveauxAvant: Object.fromEntries([...motifs].map(m => [m, niveauDe(m)])),
     abandonPermis: S.d.reglages.botAbandonne !== false,
     pendule: pd, temps: { w: (pd ? pd.base : BASE_SANS_PENDULE) * 1000, b: (pd ? pd.base : BASE_SANS_PENDULE) * 1000 },
     depuis: Date.now(), durees: [], indices: 0, sortie: null, fin: null, sortieMsg: null,
+    maiaElo, maiaEloAdv, moteurBot: null, maiaPanne: null,
   });
+  majMaiaPanne();
+  /* On lance le chargement de Maia en arrière-plan dès le début de la partie,
+     pour qu'elle soit déjà prête au premier coup hors livre. */
+  if (maiaOk) {
+    Maia.charger().catch((e) => {
+      if (J.jeton === jeton && J.maiaElo) {
+        J.maiaPanne = (e && e.message) || Maia.erreur() || tx('échec Maia');
+        majMaiaPanne();
+      }
+    });
+  }
   if (!J.moteur || !J.moteur.vivant()) J.moteur = new Moteur();
   if (!J.plateau) J.plateau = new Plateau($('#plateau-jeu'));
   J.plateau.onCoup = J.jeu.turn() === camp ? coupHumainPlateau : null;
@@ -337,8 +381,10 @@ function lancerPartie(opts) {
   const titre = [].concat(themeOk ? [(entree ? tx(entree.nom) : rep.nom) + (J.ligne ? ' · ' + tx(J.ligne.nom) : '')] : [],
     [...motifs].map(m => NOMS_MOTIFS()[m]), finales ? [tx('Finales')] : []);
   $('#jeu-titre').textContent = titre.length ? titre.join(' · ') : tx('Partie libre');
-  $('#jeu-sous').textContent = J.perso
-    ? tx('Tu joues {0} contre {1} ({2}) · {3}', [nomCamp(camp), NOMS_ADVERSAIRES()[J.persoType], J.elo, textePendule(pd)])
+  $('#jeu-sous').textContent = J.persoType
+    ? (J.maiaElo
+      ? tx('Tu joues {0} contre {1} (niveau Maia {2}) · {3}', [nomCamp(camp), NOMS_ADVERSAIRES()[J.persoType], J.maiaElo, textePendule(pd)])
+      : tx('Tu joues {0} contre {1} ({2}) · {3}', [nomCamp(camp), NOMS_ADVERSAIRES()[J.persoType], J.elo, textePendule(pd)]))
     : tx('Tu joues {0} contre le bot ({1}) · {2}', [nomCamp(camp), J.elo, textePendule(pd)]);
   J.plateau.persistantes = {};
   J.plateau.position(J.jeu.fen(), camp);
@@ -364,6 +410,7 @@ function rejouerTheme(p) {
 
 /* ------------------------------------------------------------- les coups */
 const uciDe = (m) => m.from + m.to + (m.promotion || '');
+const borneMaia = (cp) => Math.max(-1500, Math.min(1500, cp));
 function livreIci() {
   if (!J.arbre) return [];
   return J.arbre.get(Bot.cleDe(J.jeu)) || [];
@@ -405,9 +452,9 @@ async function jouerBot() {
   J.botPense = true; majEtat();
   const livre = livreIci();
   /* Le livre : toujours dans un thème d'ouverture et pour le bot personnalisé
-     (ce sont les coups de tes adversaires). En partie libre, le bot standard
-     quitte la théorie comme un joueur de son niveau (Bot.suitLivre). */
-  const duLivre = livre.length > 0 && (!J.libre || !!J.perso || Math.random() < Bot.suitLivre(J.elo));
+     ou miroir (ce sont leurs coups). En partie libre, le bot standard quitte
+     la théorie comme un joueur de son niveau (Bot.suitLivre). */
+  const duLivre = livre.length > 0 && (!J.libre || !!J.persoType || Math.random() < Bot.suitLivre(J.elo));
   let uci = null, meilleurCp = null;
   try {
     if (duLivre) {
@@ -424,7 +471,8 @@ async function jouerBot() {
       /* aucune ligne (moteur interrompu) : ni occasion vérifiée, ni abandon */
       meilleurCp = lignes.length ? Math.max(...lignes.map(l => l.cp)) : null;
       if (meilleurCp !== null) verifierOccasion(meilleurCp);
-      const ch = choisirCoupBot(lignes, fen, ply, h.length ? h[h.length - 1] : null);
+      const ch = await choisirCoupBot(lignes, fen, ply, h.length ? h[h.length - 1] : null);
+      if (jeton !== J.jeton) return;
       uci = ch && ch.uci;
     }
   } catch (e) { console.warn('bot', e); }
@@ -473,9 +521,91 @@ function contexteTemps(uci, evalCp) {
     evalCp,
   };
 }
+function majMaiaPanne() {
+  const plateau = $('#plateau-jeu');
+  if (!plateau || !plateau.parentElement) return;
+  let z = $('#jeu-maia');
+  if (!J.maiaPanne) { if (z) { z.hidden = true; z.textContent = ''; } return; }
+  if (!z) {
+    z = el('p', { id: 'jeu-maia', class: 'sous', role: 'status', style: 'margin:8px 0 0' });
+    plateau.parentElement.append(z);
+  }
+  z.hidden = false;
+  z.textContent = tx('Maia n’a pas pu se charger ({0}) : le bot joue avec l’ancien moteur.', [J.maiaPanne]);
+}
+/* Attend Maia si elle charge encore (au plus 8 s) ; sur échec ou dépassement,
+   l'ancien moteur prend ce coup sans bloquer la partie. */
+async function attendreMaia() {
+  if (!J.maiaElo || typeof Maia === 'undefined' || !Maia.disponible()) return false;
+  if (Maia.etat() === 'pret') return true;
+  if (Maia.etat() === 'absent') Maia.charger().catch(() => { /* géré via Maia.etat() */ });
+  if (Maia.etat() === 'chargement') {
+    let minuteur = null;
+    try {
+      const ok = await Promise.race([
+        Maia.charger().then(() => true, () => false),
+        new Promise(r => { minuteur = setTimeout(() => r(false), DELAI_ATTENTE_MAIA); }),
+      ]);
+      if (!ok && Maia.etat() === 'chargement') return false;
+    } finally { clearTimeout(minuteur); }
+  }
+  if (Maia.etat() === 'pret') {
+    if (J.maiaPanne) { J.maiaPanne = null; majMaiaPanne(); }
+    return true;
+  }
+  if (Maia.etat() === 'erreur') {
+    J.maiaPanne = Maia.erreur() || tx('échec Maia');
+    majMaiaPanne();
+  }
+  return false;
+}
+/* Le choix ordinaire avec Maia : probabilités restreintes aux coups notés par
+   Stockfish, filet de sécurité (pat et sous-promotions), puis facteurs du
+   thème « finales » comme dans Bot.tirerCoup. */
+async function choisirCoupMaia(lignes, fen, reglage) {
+  if (!lignes || !lignes.length) return null;
+  const jeton = J.jeton;
+  try {
+    const historique = J.jeu.history({ verbose: true }).slice(-7).map(m => m.before);
+    const pol = await Maia.politique({ fen, historique, selfElo: J.maiaElo, oppoElo: J.maiaEloAdv });
+    if (jeton !== J.jeton || !J.enCours) return null;
+    const cs = lignes.filter(l => pol.coups.has(l.uci));
+    if (!cs.length) return null;
+    const meilleur = cs.reduce((a, l) => (l.cp > a ? l.cp : a), -Infinity);
+    const ucis = cs.map(l => l.uci);
+    const cps = cs.map(l => l.cp);
+    const pertes = cps.map(cp => Math.max(0, borneMaia(meilleur) - borneMaia(cp)));
+    let p = ucis.map(u => pol.coups.get(u) || 0);
+    p = Bot.filet(fen, ucis, cps, p);
+    if (reglage && reglage.simplifier) {
+      p = p.slice();
+      const legaux = new Map(J.jeu.moves({ verbose: true }).map(m => [uciDe(m), m]));
+      cs.forEach((l, j) => {
+        const m = legaux.get(l.uci), suite = (l.pv || [])[1];
+        /* un échange qui ne coûte rien : sinon on encouragerait à donner une pièce */
+        if (m && m.captured && suite && suite.slice(2, 4) === m.to && pertes[j] < 100) p[j] *= (m.captured === 'q' ? 8 : 4);
+        if (reglage.avantFinale && pertes[j] >= 100) p[j] *= 0.5;
+      });
+    }
+    if (!p.some(v => v > 0)) return null;
+    const coups = new Map();
+    for (let j = 0; j < ucis.length; j++) coups.set(ucis[j], p[j]);
+    const uci = Maia.tirer(coups, Math.random, 1);
+    const perte = pertes[ucis.indexOf(uci)];
+    return { uci, sorte: perte >= 300 ? 'gaffe' : perte >= 100 ? 'erreur' : 'normal', perte };
+  } catch (e) {
+    console.warn('maia', e);
+    if (jeton === J.jeton) {
+      J.maiaPanne = (e && e.message) || Maia.erreur() || tx('échec Maia');
+      majMaiaPanne();
+    }
+    return null;
+  }
+}
 /* Le coup du bot hors du livre : de temps en temps une occasion tactique,
-   sinon un coup de son niveau. */
-function choisirCoupBot(lignes, fen, ply, prec) {
+   sinon Maia (ou l'ancien moteur en secours). */
+async function choisirCoupBot(lignes, fen, ply, prec) {
+  const jeton = J.jeton;
   if (J.motifs.size && ply >= 10 && ply - J.dernierCadeau >= attenteCadeau() && Math.random() < PROBA_CADEAU) {
     const niveaux = Object.fromEntries([...J.motifs].map(m => [m, niveauDe(m)]));
     const c = Bot.choisirOccasion(Bot.occasions(lignes, fen, J.motifs, prec, ply), niveaux);
@@ -484,10 +614,19 @@ function choisirCoupBot(lignes, fen, ply, prec) {
       const o = { ply, motif: c.motif, niveau: c.niveau, sol: c.sol, solSan: c.solSan, gain: c.perte,
         cp: c.cp, meilleur: c.meilleur, trouve: null };
       J.occasions.push(o); J.occasionEnCours = o;
+      J.moteurBot = 'ancien';
       return { uci: c.uci, sorte: 'cadeau' };
     }
   }
   const reglage = J.finales ? { simplifier: true, avantFinale: !estFinale(J.jeu) } : null;
+  if (await attendreMaia()) {
+    if (jeton !== J.jeton || !J.enCours) return null;
+    const ch = await choisirCoupMaia(lignes, fen, reglage);
+    if (jeton !== J.jeton || !J.enCours) return null;
+    if (ch) { J.moteurBot = 'maia'; return ch; }
+  }
+  if (jeton !== J.jeton || !J.enCours) return null;
+  J.moteurBot = 'ancien';
   if (J.perso && typeof Bot.choisirPerso === 'function')
     return Bot.choisirPerso(lignes, fen, prec, ply, J.perso, contextePerso(), Math.random, reglage);
   return Bot.choisir(lignes, fen, J.elo, ply, prec, Math.random, reglage, { reste: contextePerso().reste });
@@ -648,7 +787,7 @@ function enregistrerPartie(score, resultat, raison) {
   const id = 'bot:' + Date.now().toString(36);
   const brut = {
     url: id, date: aujourdhui(), fin, couleur: J.camp, score, resultat,
-    adversaire: (J.persoType === 'coriace' ? 'Bot coriace ' : J.perso ? 'Bot perso ' : 'Bot ') + J.elo, elo: null, eloAdv: J.elo, termination: raison, base,
+    adversaire: (J.persoType === 'coriace' ? 'Bot coriace ' : J.persoType === 'miroir' ? 'Bot miroir ' : J.persoType ? 'Bot perso ' : 'Bot ') + J.elo, elo: null, eloAdv: J.elo, termination: raison, base,
     sans: sans.join(' '), clks,
   };
   const d = deplier(brut);
@@ -667,7 +806,9 @@ function enregistrerPartie(score, resultat, raison) {
     p.bot.niveaux = Object.fromEntries([...J.motifs].map(m => [m, [J.niveauxAvant[m] || 1, niveauDe(m)]]));
   }
   if (J.finales) p.bot.finales = true;
-  if (J.perso) p.bot.perso = J.persoType;
+  if (J.persoType) p.bot.perso = J.persoType;
+  /* le niveau Maia du bot (le moteur du dernier coup dit s'il a servi) */
+  if (J.maiaElo) { p.bot.maia = J.maiaElo; p.bot.moteur = J.moteurBot || 'livre'; }
   partiesBot()[id] = p;
   sauver();
   return p;

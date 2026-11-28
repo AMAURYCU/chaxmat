@@ -230,16 +230,21 @@ Une partie contre le bot, sur ce que tu veux travailler.
 
 **Le bot.** Il commence par la ligne demandée : celle de ton répertoire s'il en a un
 pour cette ouverture, sinon celle du répertoire d'exemple, et les variantes du livre de
-l'application. Ensuite, il choisit ses coups comme les joueurs de 200 à 500 Elo.
-Stockfish note les coups possibles, et le bot choisit avec un modèle appris sur 8 806
-positions de leurs parties. Sur 5 960 de leurs coups, il joue le premier choix du
-moteur 36 % du temps (eux : 35 % ; l'ancien bot : 47 %), roque quand il peut 22 % du
-temps (eux : 22 %, l'ancien : 11 %), recule une pièce que rien ne menace 3 % du temps
-(eux : 3 %, l'ancien : 7 %) et met sa dame en prise 0,8 % du temps (eux : 1 %, l'ancien :
-2 %). Son niveau se règle toujours avec l'Elo : plus il est haut, moins il gaffe. Au-delà
-de 500 Elo, c'est une extrapolation. La force part de ton dernier Elo chess.com ; sans
-partie chess.com, elle est estimée d'après tes gaffes. Le curseur la change pour une
-partie.
+l'application. Hors du livre, ses coups viennent de **Maia3** (CSSLab, université de
+Toronto), un réseau de neurones appris sur des millions de parties Lichess, de 600 à
+2 600 Elo, qui prévoit le coup que jouerait un humain d'un niveau donné. Il tourne dans
+l'application, sans connexion. Ton Elo chess.com est converti vers son échelle : 366
+donne 800, 450 donne 870, 2 000 donne 2 150 (au-delà de 500 chess.com, c'est une
+estimation). Sur les parties de tes adversaires (200 à 500 Elo chess.com), Maia3 prévoit
+le coup joué en premier choix 48 % du temps ; l'ancien modèle, 38 %.
+
+Stockfish note toujours tous les coups possibles : pour les occasions tactiques, le
+thème des finales, l'abandon, et un filet de sécurité. Le bot ne fait jamais pat quand il
+gagne nettement, et ne sous-promeut pas quand la dame fait aussi bien. Si Maia ne se
+charge pas, un message le dit sous l'échiquier et l'ancien modèle (49 indices par coup,
+appris sur 8 806 positions) joue à sa place. La force part de ton dernier Elo
+chess.com ; sans partie chess.com, elle est estimée d'après tes gaffes. Le curseur la
+change pour une partie ; les bots personnalisé, coriace et miroir ont leur propre niveau.
 
 **Son rythme.** Avec une pendule, le temps que le bot prend dépend de la situation :
 une reprise en 2 à 3 secondes, un coup tranquille de milieu de partie en 8 à 9
@@ -290,82 +295,68 @@ voulais travailler » :
 
 ### Le bot personnalisé
 
-Un bot qui choisit ses coups comme tes adversaires. « Créer mon bot personnalisé »,
-sous le formulaire :
+Un bot qui joue comme tes adversaires, et un **bot miroir** qui joue comme toi.
+« Créer mon bot personnalisé », sous le formulaire :
 
 1. il récupère toutes tes parties : tes parties importées, toutes tes archives
    chess.com depuis l'ouverture du compte, toutes tes parties Lichess. Il garde les
    parties rapides contre des humains (pas le différé, pas les bots). Celles qui ne
-   sont pas importées servent seulement à l'apprentissage : elles ne rejoignent pas tes
+   sont pas importées servent seulement au réglage : elles ne rejoignent pas tes
    parties ;
-2. dans chaque partie, il prend jusqu'à 8 positions où ton adversaire devait jouer
-   (après le 5e coup), 4 000 au plus en tout, et fait noter par Stockfish tous les coups
-   possibles, avec ta meilleure réponse à chacun ;
-3. il apprend comment tes adversaires choisissent parmi ces coups.
+2. il compte deux livres d'ouvertures : les coups que tes adversaires t'ont joués dans
+   les six premiers coups, et les tiens ;
+3. il prend 300 positions où ton adversaire devait jouer (après le 5e coup, deux par
+   partie au plus, réparties sur toutes tes parties) et cherche le niveau de Maia3 qui
+   prévoit le mieux les coups qu'ils y ont joués : il essaie 600, 800, 1 000, 1 300,
+   1 700 et 2 200, puis affine entre les deux meilleurs ;
+4. il fait de même sur 300 positions où c'était à toi de jouer, pour le bot miroir.
 
-Compte une demi-heure environ pour 500 parties, l'entraîneur ouvert. « Arrêter » en
-route garde ce qui est fait et apprend dessus (150 positions au moins).
+Pas de Stockfish : sur un ordinateur, un peu plus de deux minutes pour 536 parties
+(l'ancien bot demandait une demi-heure). Quatre tirages de 300 positions différentes
+donnent des niveaux à 40 Elo près.
 
-**Ce qu'il regarde.** Pour chaque coup possible, 49 indices, avec un poids chacun :
-ce que le coup perd selon Stockfish ; la prise et sa valeur ; la reprise ; l'échec ; le
-roque ; la pièce qui bouge ; le roi qui se promène et la dame sortie tôt ; la pièce
-attaquée mise à l'abri, le matériel laissé en prise, la menace laissée sans réponse ;
-la pièce gratuite ; la sous-promotion ; le coup qui crée une fourchette, un clouage,
-une enfilade ou une attaque à la découverte ; le mat ; la tactique ou le mat en 1
-laissé à ta meilleure réponse ; la façon dont la perte pèse selon l'Elo de
-l'adversaire, sa pendule (moins d'une minute) et l'avancement de la partie ; et le sens
-du coup : la pièce recule (menacée ou non), rentre sur sa première rangée ou sur sa case
-de départ, avance, sort un cavalier ou un fou, se rapproche du centre. Il ne voit pas
-la position dans son ensemble.
+**Ce que tes parties lui apprennent.** Pas un « style » : sur des centaines
+d'adversaires, il n'y en a pas un, et ajouter à Maia les 49 indices de l'ancien bot
+(prises, échecs, roque, pièce laissée en prise…) ne prévoyait pas mieux leurs coups.
+Ce qui vient de tes parties, c'est le niveau qui leur ressemble le plus, leurs
+ouvertures, et, pour le bot miroir, ton niveau à toi et ton répertoire. Pour un joueur
+à 454 Elo chess.com, ses adversaires jouaient comme Maia à 890 (le bot standard, à
+son Elo, joue à 870) : Maia prévoyait leur coup en premier choix 56 % du temps sur
+ces positions, et le sien 51 %.
 
-**Deux formes.** Le modèle simple donne un poids à chaque indice. À partir de 2 000
-positions, il essaie aussi un petit réseau à 8 neurones, qui combine les indices, et
-garde celui des deux qui prévoit le mieux sur des parties qu'il n'a pas vues. Sur 5 078
-positions d'un joueur à 450 Elo, le réseau l'emportait : premier choix juste 38,5 % du
-temps, contre 37,7 % pour le modèle simple et 36,0 % pour le bot standard. Avec 2 900
-positions, les deux faisaient jeu égal : il faut des positions, pas seulement des
-parties.
+**Ce qu'il change par rapport à l'ancien bot.** L'ancien bot personnalisé choisissait
+avec 49 indices par coup, appris sur tes adversaires : sur des parties qu'il n'avait
+pas vues, son premier choix était le coup joué 38 % du temps, contre 48 % pour Maia3
+(23 % contre 43 % dans l'ouverture, hors du livre). Contre lui-même, il ne gagnait que
+37 % des positions gagnées (les humains : 83 % ; Maia : 71 %), faisait pat avec un mat
+en un sur l'échiquier et sous-promouvait une fois sur neuf. Le filet de sécurité
+commun aux deux moteurs empêche ces pats et ces sous-promotions.
 
-**Le sens des coups.** Huit de ces indices sont arrivés plus tard. Avant eux, le
-bot ne savait pas si une pièce avance ou recule, et ça se voyait : sur les 5 078
-positions de ce joueur, il reculait une pièce que rien ne menaçait sur 6,2 % de ses
-coups (les humains : 3,3 %), rentrait un cavalier, un fou ou la dame sur sa première
-rangée sur 3,0 % (eux : 0,8 %) et remettait une pièce sur sa case de départ quatre fois
-trop souvent (2,2 % contre 0,5 %). Avec eux, il retrouve leurs proportions, et prévoit
-mieux leurs coups sur des parties qu'il n'a pas vues. Un bot appris avant ces indices
-joue comme avant ; un encart te propose de les lui apprendre, sur les positions déjà
-notées, sans Stockfish ni connexion.
+**Ce qu'il affiche.** Le niveau Maia de tes adversaires et celui du bot standard à ton
+Elo, pour comparer ; la part de leurs coups qu'il prévoit en premier choix ; le niveau
+de la version coriace ; le niveau du bot miroir, la part de tes coups prévus et la taille
+de son livre.
 
-**Six indices de plus.** Le bot personnalisé part maintenant des poids du bot standard
-et s'en écarte à mesure que tes adversaires jouent autrement. Il regarde aussi six
-choses de plus : attaquer une pièce, menacer d'en gagner une, répondre près du dernier
-coup, pousser un pion du centre, pousser un pion du bord (a ou h) et échanger. Un bot
-déjà créé les apprend avec le bouton « Lui apprendre les nouveaux indices », sans
-Stockfish ni connexion.
+**Coriace.** La version coriace compte trois fois les parties que tu as perdues, dans
+le livre comme pour le niveau : elle imite surtout les adversaires qui te battent.
 
-**Ce qu'il affiche.** Sur des parties qu'il n'a jamais vues (validation croisée par
-partie) : combien de fois son premier choix est le coup que ton adversaire a joué,
-combien de fois ce coup est dans ses trois premiers choix, et la part de gaffes qu'il
-prévoit, à côté des mêmes mesures pour le bot standard. Puis ce qu'il a appris de tes
-adversaires, à coup comparable : « Roquer × 4,6 », « Laisser une menace sans réponse
-÷ 3,7 »…
+**Jouer contre lui.** Choisis « bot personnalisé », « bot personnalisé coriace » ou
+« toi-même (bot miroir) » dans « Adversaire ». En partie libre, il ouvre avec son
+livre (celui de tes adversaires, ou le tien pour le miroir), puis joue avec Maia à son
+niveau ; le curseur de force ne compte pas. Avec une ouverture demandée, il suit la
+ligne comme le bot standard. Les occasions tactiques et le thème des finales marchent
+aussi avec lui.
 
-**Coriace.** La version coriace compte trois fois les parties que tu as perdues, et
-son livre d'ouvertures aussi : elle imite surtout les adversaires qui te battent.
+**Il se tient à jour.** À la fin de chaque import, les nouvelles parties rejoignent les
+deux livres ; après 50 nouvelles parties, les niveaux sont recherchés à nouveau.
+« Mettre à jour » va chercher les parties jouées depuis sur chess.com et Lichess.
+« Supprimer » efface le bot.
 
-**Jouer contre lui.** Choisis « bot personnalisé » ou « bot personnalisé coriace »
-dans « Adversaire ». En partie libre, il ouvre comme tes adversaires : les coups
-qu'ils t'ont joués dans les six premiers coups, avec leur fréquence. Avec une
-ouverture demandée, il suit la ligne comme le bot standard, puis joue comme tes
-adversaires. Les occasions tactiques et le thème des finales marchent aussi avec lui.
-La force décale un peu son jeu, comme il a vu les coups de tes adversaires changer
-avec leur Elo.
-
-**Il continue d'apprendre.** À la fin de chaque import, les nouvelles parties sont
-analysées (quelques secondes par partie) et le réseau réentraîné ; le réseau repart du
-précédent, une minute environ. « Mettre à jour »
-va chercher les parties jouées depuis sur chess.com et Lichess. « Supprimer » efface
-le modèle et les positions analysées.
+**Un bot créé avant Maia** garde ses poids et joue comme avant tant que tu ne l'as pas
+mis à jour ; son panneau propose de passer à Maia, sans rien effacer. Si Maia ne peut
+pas se charger, c'est l'ancien chemin qui sert : Stockfish note les positions à 20 000
+nœuds au lieu de 150 000 (même qualité de prévision sur 1 683 positions, quinze fois
+plus vite), puis le bot apprend ses poids.
 
 Les parties contre le bot sont listées sous le formulaire. Elles ne comptent ni dans
 tes indicateurs, ni dans tes gaffes, ni dans ta progression. Une position ajoutée aux

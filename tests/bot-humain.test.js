@@ -258,3 +258,25 @@ test('tirer : un poids nul n’est jamais tiré', () => {
   const l = [{ n: 'a', w: 0 }, { n: 'b', w: 1 }, { n: 'c', w: 0 }];
   for (const r of [0, 0.5, 0.999999]) assert.strictEqual(Bot.tirer(l, x => x.w, () => r).n, 'b');
 });
+
+test('filet : bloque le pat gagnant, les sous-promotions gratuites, garde fourchette et pat égal', () => {
+  const fenPat = '8/8/3k2b1/7p/7P/p4r2/P3r3/K7 b - - 0 53';
+  const pPat = Bot.filet(fenPat, ['e2e1', 'd6c6', 'f3f1'], [9999, 0, 9997], [0.4, 0.2, 0.4]);
+  assert.strictEqual(pPat[1], 0);
+  assert.ok(Math.abs(pPat[0] - 0.5) < 1e-9 && Math.abs(pPat[2] - 0.5) < 1e-9);
+
+  const fenPromo = '7k/1P6/8/8/8/8/8/K7 w - - 0 60';
+  const pSub = Bot.filet(fenPromo, ['b7b8q', 'b7b8n', 'a1b1'], [900, 300, 0], [0.5, 0.3, 0.2]);
+  assert.strictEqual(pSub[1], 0);
+  assert.ok(Math.abs(pSub[0] - 0.5 / 0.7) < 1e-9 && Math.abs(pSub[2] - 0.2 / 0.7) < 1e-9);
+
+  const fenFourchette = '8/1P1k4/2q5/8/8/8/8/4K3 w - - 0 60';
+  const pFourchette = Bot.filet(fenFourchette, ['b7b8q', 'b7b8n'], [100, 400], [0.4, 0.6]);
+  assert.ok(Math.abs(pFourchette[1] - 0.6) < 1e-9);
+
+  const pEgal = Bot.filet(fenPat, ['d6c6', 'd6c5'], [0, 10], [0.5, 0.5]);
+  assert.ok(Math.abs(pEgal[0] - 0.5) < 1e-9);
+
+  const pTout = [0, 1];
+  assert.deepStrictEqual(Bot.filet(fenPromo, ['b7b8q', 'b7b8n'], [900, 300], pTout), pTout);
+});

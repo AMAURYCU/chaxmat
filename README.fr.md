@@ -33,12 +33,14 @@ Tout tourne sur ta machine : il n'y a ni compte, ni serveur distant, ni publicit
   « contre la sicilienne »), joue-le contre un bot réglé sur ton niveau, puis reçois un
   bilan centré sur cette ouverture. Demande des tactiques (« les fourchettes et les
   clouages ») : le bot te laisse de temps en temps une occasion à trouver, avec un
-  niveau par motif ; demande les finales : il échange les pièces. Le bot choisit ses coups comme
-  les joueurs de ton Elo (gaffes, roque, livre) et peut abandonner.
-- **Bot personnalisé** : il récupère toutes tes parties, fait noter par Stockfish les
-  coups possibles de tes adversaires, et apprend comment ils choisissent (prises,
-  échecs, roque, s'ils avancent ou reculent, ce qu'ils ratent, quand ils gaffent).
-  Ensuite il joue comme eux, et chaque import le réentraîne.
+  niveau par motif ; demande les finales : il échange les pièces. Le bot joue comme
+  un humain de ton Elo : ses coups viennent de Maia3, un réseau de neurones appris sur
+  des millions de parties humaines, qui tourne dans l'appli ; Stockfish veille aux
+  occasions tactiques, à l'abandon et aux pats. Il peut abandonner.
+- **Bot personnalisé** : il récupère toutes tes parties, apprend le livre d'ouvertures
+  de tes adversaires et cherche le niveau de Maia3 qui prévoit le mieux leurs coups.
+  Il fait de même avec tes coups à toi : le **bot miroir** joue comme toi. Quelques
+  minutes, sans Stockfish ; les imports suivants le tiennent à jour.
 - **Mats et finales** : 35 thèmes (mats de base, roi et pion, règle du carré, Lucena,
   Philidor, dame contre pion, dame contre tour, et des finales avancées jusqu'à 7
   pièces…), chacun une position non triviale tirée au hasard, à gagner ou à annuler

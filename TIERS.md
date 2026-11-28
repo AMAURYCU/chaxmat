@@ -45,6 +45,26 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## Maia3 — AGPL version 3
+
+`entraineur/app/vendor/maia3/maia3_5m.onnx` et `moves.json` sont le modèle Maia3 (variante
+5m) et sa table des coups, qui donnent au bot ses coups humains :
+
+- © CSSLab, Université de Toronto, https://github.com/CSSLab/maia3 ;
+- sous licence GNU AGPL version 3 (texte dans `entraineur/app/vendor/maia3/LICENSE`),
+  compatible avec la GPL version 3 de ce projet. Le code source et les poids sont
+  disponibles à l'adresse ci-dessus.
+
+`entraineur/app/maia.js` reprend la préparation des positions et la lecture des sorties de
+**maia3-js** 0.2.0 (© Cem Unuvar, licence MIT, https://www.npmjs.com/package/maia3-js ;
+texte dans `entraineur/app/vendor/maia3/LICENSE-maia3-js`).
+
+## ONNX Runtime Web — licence MIT
+
+`entraineur/app/vendor/ort/` contient ONNX Runtime Web 1.31.1, qui fait tourner Maia3 dans
+le navigateur (© Microsoft Corporation, https://github.com/microsoft/onnxruntime ; texte de
+la licence dans `entraineur/app/vendor/ort/LICENSE`).
+
 ## Pièces d'échecs — jeu « cburnett », GPL version 2 ou ultérieure
 
 Les dessins des pièces (dans `entraineur/app/index.html`) sont le jeu « cburnett » de

@@ -1,28 +1,25 @@
 /* ==========================================================================
-   Le bot personnalisé : un bot qui choisit ses coups comme TES adversaires.
+   Le bot personnalisé : un bot qui choisit ses coups comme TES adversaires,
+   et un bot miroir qui joue comme TOI.
 
+   Avec Maia (réseau neuronal Maia3 dans le navigateur) :
    1. Il récupère toutes tes parties (chess.com et Lichess, depuis le début),
-      pas seulement celles importées. Celles qui ne le sont pas servent
-      seulement à l'apprentissage : elles ne rejoignent pas tes parties.
-   2. Dans chaque partie, il prend quelques positions où ton adversaire
-      devait jouer (après le 5e coup) et fait noter par Stockfish tous les
-      coups possibles, avec ta meilleure réponse à chacun.
-   3. Il apprend comment ces adversaires choisissent parmi ces coups :
-      49 indices par coup (perte, prise, échec, roque, pièce laissée en
-      prise, fourchette concédée, pièce attaquée, pendule…), un poids par
-      indice (Bot.entrainer, dans bot.js). Il part des poids du bot
-      standard et s'en écarte à mesure que tes adversaires le démentent.
-   4. Il mesure, sur des parties qu'il n'a pas vues, s'il prévoit leurs
-      coups mieux que le bot standard.
-   Deux versions : « personnalisé » (toutes tes parties) et « coriace » (les
-   parties que tu as perdues comptent trois fois). Son livre d'ouvertures :
-   les coups que tes adversaires t'ont joués.
+      et met à jour le livre d'ouvertures de tes adversaires et le tien.
+   2. Il échantillonne jusqu'à 300 positions de tes adversaires et 300 des
+      tiennes (à partir du 10e demi-coup, 2 par partie au plus), puis mesure
+      sur la grille [600, 800, 1000, 1300, 1700, 2200] quel niveau Maia
+      prévoit le mieux leurs coups (et les tiens), affiné par une parabole.
+   3. La version coriace pèse trois fois les parties que tu as perdues.
 
-   Après chaque import (app.js), les nouvelles parties sont analysées et le
-   réseau réentraîné : majBotPersoApresImport().
+   Sans Maia (mode fichier) : l'ancien chemin note 20 000 nœuds par position
+   avec Stockfish et apprend 49 poids par coup.
 
-   Données : S.d.botPositions (les positions analysées, par partie) et
-   S.d.botPerso (les poids, les mesures, le livre).
+   Après chaque import (app.js) : majBotPersoApresImport() met les livres à
+   jour et réajuste les niveaux toutes les 50 nouvelles parties (ou réentraîne
+   l'ancien modèle).
+
+   Données : S.d.botPositions et S.d.botPerso (maia, miroir, livre, et les
+   anciens poids w/wc/m/mc s'ils existent — rien n'est effacé).
    ========================================================================== */
 'use strict';
 
@@ -30,14 +27,17 @@ const BP = {
   enCours: false, stop: false, etape: '', fait: 0, total: 0, t0: 0, message: '', erreur: null,
   cache: new Map(), moteur: null,
 };
-/* réglages : 8 positions par partie au plus, 4 000 en tout, 150 au moins
-   pour apprendre ; le réseau à 8 neurones est essayé à partir de 2 000 */
-const BP_CFG = { parPartie: 8, maxPositions: 4000, maxParties: 1500, minPositions: 150, noeuds: 150000, candidats: 60,
+/* Pour l'ancien moteur (sans Maia) : 20 000 nœuds donnent la même qualité que
+   150 000 (vraisemblance −2,235 contre −2,240 sur 1 683 positions) pour
+   quinze fois moins de temps. */
+const BP_CFG = { parPartie: 8, maxPositions: 4000, maxParties: 1500, minPositions: 150, noeuds: 20000, candidats: 60,
   minReseau: 2000, neurones: 8 };
+const MAIA_GRILLE = [600, 800, 1000, 1300, 1700, 2200];
+const MAIA_POSITIONS = 300, MAIA_PAR_PARTIE = 2, MAIA_MAJ_SEUIL = 50;
 const pauseBP = () => new Promise(r => setTimeout(r, 0));
 
 function positionsBot() { S.d.botPositions = S.d.botPositions || {}; return S.d.botPositions; }
-const botPerso = () => (S.d.botPerso && S.d.botPerso.w ? S.d.botPerso : null);
+const botPerso = () => (S.d.botPerso && (S.d.botPerso.maia || S.d.botPerso.w) ? S.d.botPerso : null);
 const nbPositionsBot = () => Object.values(positionsBot()).reduce((a, l) => a + l.filter(x => !x.x).length, 0);
 
 /* tirage reproductible : les mêmes positions pour une partie donnée */
@@ -101,12 +101,13 @@ async function recupererPartiesBP(log) {
 }
 
 /* ------------------------------------------------------------- l'échantillon */
-/* Les demi-coups de l'adversaire, après le 10e, dans un ordre tiré une fois
-   pour toutes d'après l'adresse de la partie. */
-function plisBP(p, k) {
-  const adv = p.couleur === 'w' ? 'b' : 'w', plis = [];
-  for (let i = 10; i < p.sans.length; i++) if ((i % 2 === 0) === (adv === 'w')) plis.push(i);
-  const r = aleaBP(graineBP(p.url));
+/* Les demi-coups de l'adversaire (ou de l'utilisateur si `moi` est vrai),
+   après le 10e, dans un ordre tiré une fois pour toutes d'après l'adresse
+   de la partie. */
+function plisBP(p, k, moi) {
+  const camp = moi ? p.couleur : (p.couleur === 'w' ? 'b' : 'w'), plis = [];
+  for (let i = 10; i < p.sans.length; i++) if ((i % 2 === 0) === (camp === 'w')) plis.push(i);
+  const r = aleaBP(graineBP((moi ? 'm' : '') + p.url));
   for (let i = plis.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [plis[i], plis[j]] = [plis[j], plis[i]]; }
   return plis.slice(0, k);
 }
@@ -176,7 +177,153 @@ async function deroulerBP(parties, moteur, log, arret, limite) {
   sauver();
 }
 
-/* ------------------------------------------------------------- l'apprentissage */
+/* ------------------------------------------------------------- réglage avec Maia */
+const partiesMiroir = (parties) => parties.map(p => ({
+  sans: p.sans,
+  couleur: p.couleur === 'w' ? 'b' : 'w',
+  score: typeof p.score === 'number' ? 1 - p.score : p.score,
+}));
+/* Jusqu'à 300 positions (2 par partie au plus, réparties sur toutes les
+   parties) avec leur FEN, les 7 FEN précédentes et le coup joué. */
+function echantillonMaiaBP(parties, moi) {
+  const ordre = parties.slice().sort((a, b) => graineBP('o' + a.url) - graineBP('o' + b.url));
+  const rangs = [];
+  for (const p of ordre) {
+    plisBP(p, MAIA_PAR_PARTIE, moi).forEach((ply, r) => { (rangs[r] = rangs[r] || []).push({ p, ply }); });
+  }
+  const pris = rangs.flat().slice(0, MAIA_POSITIONS);
+  const parPartie = new Map();
+  for (const { p, ply } of pris) {
+    let set = parPartie.get(p);
+    if (!set) { set = new Set(); parPartie.set(p, set); }
+    set.add(ply);
+  }
+  const out = [];
+  for (const [p, cibles] of parPartie.entries()) {
+    const maxPly = Math.max(...cibles);
+    const b = new Chess(), fens = [];
+    for (let i = 0; i <= maxPly && i < p.sans.length; i++) {
+      const fen = b.fen();
+      let m;
+      try { m = b.move(p.sans[i]); } catch (e) { break; }
+      if (cibles.has(i)) {
+        out.push({
+          fen,
+          historique: fens.slice(-7),
+          uci: m.from + m.to + (m.promotion || ''),
+          poids: Bot.POIDS_CORIACE[p.score] || 1,
+        });
+      }
+      fens.push(fen);
+    }
+  }
+  return out;
+}
+/* Sommet de la parabole passant par le meilleur point de la grille et ses
+   deux voisins (espacement non uniforme sur l'axe des Elo), arrondi à 10
+   et borné entre 600 et 2 600. */
+function affinerEloMaia(pts) {
+  let best = 0;
+  for (let i = 1; i < pts.length; i++) if (pts[i].ll > pts[best].ll) best = i;
+  let elo = pts[best].elo;
+  if (best > 0 && best < pts.length - 1) {
+    const [p1, p2, p3] = [pts[best - 1], pts[best], pts[best + 1]];
+    const u = p1.elo - p2.elo, v = p3.elo - p2.elo;
+    const d1 = p1.ll - p2.ll, d3 = p3.ll - p2.ll;
+    const denom = 2 * (d1 * v - d3 * u);
+    if (denom < 0) elo = p2.elo + (v * v * d1 - u * u * d3) / denom;
+  }
+  return Math.max(600, Math.min(2600, Math.round(elo / 10) * 10));
+}
+async function evaluerNiveauMaiaBP(echantillon, elo, arret) {
+  let ll = 0, top1 = 0, llC = 0, top1C = 0, sommePoids = 0;
+  for (let i = 0; i < echantillon.length; i += 32) {
+    if (arret && arret()) throw new Error(tx('Interrompu.'));
+    const lot = echantillon.slice(i, i + 32);
+    const res = await Maia.politiques(lot.map(x => ({
+      fen: x.fen, historique: x.historique, selfElo: elo, oppoElo: elo,
+    })));
+    for (let k = 0; k < lot.length; k++) {
+      const x = lot[k], coups = res[k].coups;
+      const p = coups.get(x.uci) || 0;
+      const lp = Math.log(Math.max(1e-6, p));
+      let topP = 0;
+      for (const v of coups.values()) if (v > topP) topP = v;
+      const estTop1 = p >= topP ? 1 : 0;
+      ll += lp; top1 += estTop1;
+      llC += x.poids * lp; top1C += x.poids * estTop1; sommePoids += x.poids;
+    }
+    BP.fait += lot.length;
+    majProgressionBP();
+  }
+  const n = echantillon.length;
+  return {
+    elo,
+    ll: ll / n,
+    top1: top1 / n,
+    llCoriace: llC / (sommePoids || 1),
+    top1Coriace: top1C / (sommePoids || 1),
+  };
+}
+async function calibrerMaiaBP(parties, log, arret) {
+  const echAdv = echantillonMaiaBP(parties, false);
+  if (!echAdv.length) {
+    throw new Error(tx('Pas assez de positions pour régler Maia (au moins une position après le 5e coup).'));
+  }
+  const echMoi = echantillonMaiaBP(parties, true);
+  etapeBP(tx('Maia cherche le niveau de tes adversaires…'));
+  BP.total = echAdv.length * MAIA_GRILLE.length; BP.t0 = Date.now(); majProgressionBP();
+  const ptsAdv = [];
+  for (const elo of MAIA_GRILLE) ptsAdv.push(await evaluerNiveauMaiaBP(echAdv, elo, arret));
+  const eloAdv = affinerEloMaia(ptsAdv.map(g => ({ elo: g.elo, ll: g.ll })));
+  const eloCoriace = affinerEloMaia(ptsAdv.map(g => ({ elo: g.elo, ll: g.llCoriace })));
+  let resAdv = ptsAdv.find(g => g.elo === eloAdv);
+  if (!resAdv) {
+    BP.total += echAdv.length; majProgressionBP();
+    resAdv = await evaluerNiveauMaiaBP(echAdv, eloAdv, arret);
+  }
+
+  let miroir = null;
+  if (echMoi.length) {
+    etapeBP(tx('Maia cherche ton propre niveau (bot miroir)…'));
+    BP.total = echMoi.length * MAIA_GRILLE.length; BP.t0 = Date.now(); majProgressionBP();
+    const ptsMoi = [];
+    for (const elo of MAIA_GRILLE) ptsMoi.push(await evaluerNiveauMaiaBP(echMoi, elo, arret));
+    const eloMiroir = affinerEloMaia(ptsMoi.map(g => ({ elo: g.elo, ll: g.ll })));
+    let resMoi = ptsMoi.find(g => g.elo === eloMiroir);
+    if (!resMoi) {
+      BP.total += echMoi.length; majProgressionBP();
+      resMoi = await evaluerNiveauMaiaBP(echMoi, eloMiroir, arret);
+    }
+    miroir = {
+      elo: eloMiroir,
+      ll: resMoi.ll,
+      top1: resMoi.top1,
+      n: echMoi.length,
+      livre: Bot.compterLivre({}, partiesMiroir(parties)),
+    };
+  }
+
+  const bp = S.d.botPerso = S.d.botPerso || {};
+  bp.moteur = 'maia';
+  bp.maia = {
+    elo: eloAdv,
+    eloCoriace,
+    ll: resAdv.ll,
+    top1: resAdv.top1,
+    n: echAdv.length,
+    nbParties: parties.length,
+    depuisMaj: 0,
+    grille: ptsAdv.map(g => [g.elo, g.ll, g.top1]),
+    maj: aujourdhui(),
+  };
+  if (miroir) bp.miroir = miroir;
+  sauver();
+  log(tx('Bot personnalisé réglé avec Maia sur {0} positions de {1} parties (niveau {2}, miroir {3}).',
+    [bp.maia.n, bp.maia.nbParties, bp.maia.elo, bp.miroir ? bp.miroir.elo : '—']));
+}
+
+/* ------------------------------------------------------------- l'apprentissage (ancien moteur) */
 async function exemplesBP() {
   const pos = positionsBot(), rows = [];
   const total = nbPositionsBot();
@@ -279,7 +426,8 @@ async function entrainerBP(log, sansTest) {
 /* ------------------------------------------------------------- créer, mettre à jour */
 async function creerBotPerso() {
   if (BP.enCours) return;
-  if (DEGRADE) { BP.erreur = tx('Le bot personnalisé a besoin de Stockfish : lance l’entraîneur avec son serveur local.'); rendrePerso(); return; }
+  const avecMaia = typeof Maia !== 'undefined' && Maia.disponible();
+  if (!avecMaia && DEGRADE) { BP.erreur = tx('Le bot personnalisé a besoin de Stockfish : lance l’entraîneur avec son serveur local.'); rendrePerso(); return; }
   const ps = (S.d.reglages.pseudo || '').trim() || (S.d.reglages.pseudoLichess || '').trim();
   if (!ps && !Object.keys(S.d.parties || {}).length) {
     BP.erreur = tx('Indique d’abord ton pseudo chess.com ou Lichess dans l’onglet Importer.'); rendrePerso(); return;
@@ -294,14 +442,28 @@ async function creerBotPerso() {
     if (!parties.length) throw new Error(tx('Aucune partie trouvée : vérifie ton pseudo dans l’onglet Importer.'));
     const maj = !!botPerso();
     const neuves = ajouterAuLivreBP(parties);
-    etapeBP(tx('Stockfish note tous les coups possibles de tes adversaires'));
-    if (!BP.moteur || !BP.moteur.vivant()) BP.moteur = new Moteur();
-    await BP.moteur.pret();
-    /* mise à jour : les parties nouvelles d'abord, sans plafond ; ensuite,
-       jusqu'au plafond, ce qu'un arrêt avait laissé en route */
-    if (maj && neuves.length) await deroulerBP(neuves, BP.moteur, log, () => BP.stop, Infinity);
-    await deroulerBP(parties, BP.moteur, log, () => BP.stop, Math.max(0, BP_CFG.maxPositions - nbPositionsBot()));
-    await entrainerBP(log);
+    /* Maia d'abord ; si elle ne se charge pas, l'ancien chemin (Stockfish) */
+    let maiaPrete = false;
+    if (avecMaia) {
+      etapeBP(tx('Chargement de Maia…'));
+      try { await Maia.charger(); maiaPrete = true; } catch (e) {
+        console.warn('maia', e);
+        if (DEGRADE) throw e;
+      }
+      if (BP.stop) throw new Error(tx('Interrompu.'));
+    }
+    if (maiaPrete) {
+      await calibrerMaiaBP(parties, log, () => BP.stop);
+    } else {
+      etapeBP(tx('Stockfish note tous les coups possibles de tes adversaires'));
+      if (!BP.moteur || !BP.moteur.vivant()) BP.moteur = new Moteur();
+      await BP.moteur.pret();
+      /* mise à jour : les parties nouvelles d'abord, sans plafond ; ensuite,
+         jusqu'au plafond, ce qu'un arrêt avait laissé en route */
+      if (maj && neuves.length) await deroulerBP(neuves, BP.moteur, log, () => BP.stop, Infinity);
+      await deroulerBP(parties, BP.moteur, log, () => BP.stop, Math.max(0, BP_CFG.maxPositions - nbPositionsBot()));
+      await entrainerBP(log);
+    }
   } catch (e) {
     BP.erreur = e.message; console.warn('bot perso', e);
   } finally {
@@ -316,7 +478,7 @@ async function creerBotPerso() {
    notées : ni Stockfish, ni connexion. */
 const anciensIndicesBP = (bp) => !!bp && !!bp.w && (bp.traits || []).length < Bot.TRAITS.length;
 async function reapprendreBP() {
-  if (BP.enCours || !botPerso()) return;
+  if (BP.enCours || !S.d.botPerso || !S.d.botPerso.w) return;
   Object.assign(BP, { enCours: true, stop: false, erreur: null, message: '' });
   rendrePerso();
   try {
@@ -339,9 +501,36 @@ function ajouterAuLivreBP(parties) {
   sauver();
   return neuves;
 }
-/* Appelé à la fin d'un import : les nouvelles parties sont apprises. */
+/* Appelé à la fin d'un import : avec Maia, on met à jour les deux livres et
+   on ne recalibre les niveaux qu'après 50 nouvelles parties ; sans Maia, on
+   réentraîne l'ancien modèle comme avant. */
 async function majBotPersoApresImport(nouvelles, moteur, log) {
-  if (!botPerso() || BP.enCours || DEGRADE) return;
+  const bp = botPerso();
+  if (!bp || BP.enCours) return;
+  if (bp.maia) {
+    const neuves = ajouterAuLivreBP(nouvelles.map(partieBP).filter(Boolean));
+    if (!neuves.length) return;
+    if (bp.miroir) bp.miroir.livre = Bot.compterLivre(bp.miroir.livre || {}, partiesMiroir(neuves));
+    bp.maia.depuisMaj = (bp.maia.depuisMaj || 0) + neuves.length;
+    sauver();
+    if (bp.maia.depuisMaj < MAIA_MAJ_SEUIL || typeof Maia === 'undefined' || !Maia.disponible()) return;
+    BP.enCours = true;
+    try {
+      log(tx('Bot personnalisé : {0} nouvelles parties, recalibrage Maia…', [bp.maia.depuisMaj]));
+      const parties = await recupererPartiesBP(() => { /* discret pendant l'import */ });
+      if (S.stop || BP.stop || !parties.length) return;
+      await Maia.charger();
+      if (S.stop || BP.stop) return;
+      await calibrerMaiaBP(parties, log, () => S.stop || BP.stop);
+    } catch (e) {
+      log(tx('Bot personnalisé : {0}', [e.message]));
+    } finally {
+      BP.enCours = false;
+      rendrePerso(); majAdversaires();
+    }
+    return;
+  }
+  if (DEGRADE) return;
   const neuves = ajouterAuLivreBP(nouvelles.map(partieBP).filter(Boolean));
   if (!neuves.length) return;
   BP.enCours = true;
@@ -351,7 +540,7 @@ async function majBotPersoApresImport(nouvelles, moteur, log) {
       if (!BP.moteur || !BP.moteur.vivant()) BP.moteur = new Moteur();
       moteur = BP.moteur; await moteur.pret();
     }
-    await deroulerBP(neuves, moteur, () => { }, () => S.stop || BP.stop, Infinity);
+    await deroulerBP(neuves, moteur, () => { /* rien */ }, () => S.stop || BP.stop, Infinity);
     await entrainerBP(log, true);
   } catch (e) {
     log(tx('Bot personnalisé : {0}', [e.message]));
@@ -404,6 +593,7 @@ function rendrePerso() {
   const z = $('#jouer-perso'); if (!z) return;
   z.innerHTML = '';
   const bp = botPerso();
+  const avecMaia = typeof Maia !== 'undefined' && Maia.disponible();
   if (BP.enCours) {
     z.append(el('div', { id: 'perso-prog' },
       el('p', { style: 'margin:0 0 6px' }, el('strong', { id: 'perso-etape' })),
@@ -416,13 +606,43 @@ function rendrePerso() {
     return;
   }
   if (!bp) {
-    z.append(el('p', { style: 'margin:0 0 10px' },
-      tx('Un bot qui joue comme tes adversaires. Il récupère toutes tes parties, fait noter par Stockfish les coups possibles de tes adversaires dans quelques positions de chacune, puis apprend comment ils choisissent : ce qui les attire (prendre, faire échec, roquer), ce qu’ils voient et ce qu’ils ratent, quand ils gaffent.')),
-    el('p', { class: 'sous', style: 'margin:0 0 12px' },
-      tx('Compte une demi-heure environ pour 500 parties, l’entraîneur ouvert. Tu peux arrêter en route : il apprend sur ce qui est fait. Ensuite, chaque import le réentraîne tout seul.')));
+    if (avecMaia) {
+      z.append(el('p', { style: 'margin:0 0 10px' },
+        tx('Un bot qui joue comme tes adversaires, et un bot miroir qui joue comme toi. Il récupère toutes tes parties, apprend vos ouvertures et règle le réseau neuronal Maia3 sur votre façon de jouer.')),
+      el('p', { class: 'sous', style: 'margin:0 0 12px' },
+        tx('Compte quelques minutes, sans Stockfish. Ensuite, il se met à jour tout seul après tes imports.')));
+    } else {
+      z.append(el('p', { style: 'margin:0 0 10px' },
+        tx('Un bot qui joue comme tes adversaires. Il récupère toutes tes parties, fait noter par Stockfish les coups possibles de tes adversaires dans quelques positions de chacune, puis apprend comment ils choisissent : ce qui les attire (prendre, faire échec, roquer), ce qu’ils voient et ce qu’ils ratent, quand ils gaffent.')),
+      el('p', { class: 'sous', style: 'margin:0 0 12px' },
+        tx('Compte une demi-heure environ pour 500 parties, l’entraîneur ouvert. Tu peux arrêter en route : il apprend sur ce qui est fait. Ensuite, chaque import le réentraîne tout seul.')));
+    }
+  } else if (bp.maia) {
+    const m = bp.maia, mi = bp.miroir;
+    const stdElo = typeof eloAuto === 'function' && avecMaia ? Maia.eloDepuisChesscom(eloAuto().elo) : null;
+    z.append(
+      el('p', { style: 'margin:0 0 10px' },
+        tx('Calibré avec Maia le {0} sur {1} positions de {2} parties.',
+          [jourCourt(m.maj), m.n.toLocaleString(LOCALE_JEU()), m.nbParties])),
+      el('p', { style: 'margin:0 0 6px' },
+        tx('Niveau Maia qui imite le mieux tes adversaires : {0} ({1} de leurs coups prévus en premier choix).',
+          [m.elo, pctBP(m.top1)]),
+        stdElo !== null ? ' ' + tx('À ton niveau, le bot standard joue au niveau Maia {0}.', [stdElo]) : ''),
+      el('p', { class: 'sous', style: 'margin:0 0 6px' },
+        tx('Version coriace (les parties perdues comptent trois fois) : niveau Maia {0}.', [m.eloCoriace])));
+    if (mi) {
+      z.append(el('p', { class: 'sous', style: 'margin:0 0 12px' },
+        tx('Bot miroir (qui joue comme toi) : niveau Maia {0}, {1} de tes coups prévus en premier choix, {2} positions dans son livre.',
+          [mi.elo, pctBP(mi.top1), Bot.arbreDuLivre(mi.livre).size])));
+    }
   } else {
     const m = bp.mesures || {}, mo = m.modele || {}, re = m.regle || {};
-    if (anciensIndicesBP(bp)) {
+    if (avecMaia) {
+      z.append(el('div', { class: 'perso-nouveau' },
+        el('p', { style: 'margin:0 0 8px' }, el('strong', {}, tx('Maia est disponible.')), ' ',
+          tx('Ton bot peut passer à Maia : quelques minutes, sans Stockfish.')),
+        el('button', { class: 'b', onclick: creerBotPerso }, tx('Passer à Maia'))));
+    } else if (anciensIndicesBP(bp)) {
       z.append(el('div', { class: 'perso-nouveau' },
         el('p', { style: 'margin:0 0 8px' }, el('strong', {}, tx('Nouveaux indices.')), ' ',
           tx('Ton bot peut apprendre ce qu’il ne regardait pas encore : attaquer une pièce adverse, répondre près du dernier coup, pousser les pions du centre plutôt que ceux du bord, échanger ou non. Il l’apprend sur les positions déjà notées, sans Stockfish ni connexion (quelques minutes, un peu plus sur téléphone). D’ici là, il joue comme avant.')),
@@ -447,29 +667,41 @@ function rendrePerso() {
     const l = appris(bp);
     if (l.length) {
       z.append(el('p', { style: 'margin:0 0 6px' }, el('strong', {}, tx('Ce qu’il a appris de tes adversaires, à coup comparable :')),
-        bp.forme === 'reseau' ? ' ' + tx('(lu sur le modèle simple, plus facile à lire ; le réseau y ajoute des combinaisons de ces indices)') : null),
-        el('ul', { class: 'perso-appris' }, ...l.map(x => el('li', {}, el('span', { class: 'tag ' + (x.w >= 0 ? 'grn' : 'red') }, facteurBP(x.w)), ' ', LIBELLES_BP()[x.n]))));
+        bp.forme === 'reseau' ? ' ' + tx('(lu sur le modèle simple, plus facile à lire ; le réseau y ajoute des combinaisons de ces indices)') : ''),
+      el('ul', { class: 'perso-appris' }, ...l.map(x => el('li', {}, el('span', { class: 'tag ' + (x.w >= 0 ? 'grn' : 'red') }, facteurBP(x.w)), ' ', LIBELLES_BP()[x.n]))));
     }
   }
   const ligne = el('div', { class: 'ligne-ctrl', style: 'margin:12px 0 0' },
     el('button', { class: 'b', onclick: creerBotPerso }, bp ? tx('Mettre à jour') : tx('Créer mon bot personnalisé')));
   if (bp) {
-    ligne.append(el('button', { class: 'b g', onclick: () => { $('#jouer-adversaire').value = 'perso'; choisirAdversaire(); window.scrollTo(0, 0); } }, tx('Jouer contre lui')),
-      el('button', { class: 'b g', onclick: (e) => {
-        if (!confirmerDeux(e.currentTarget, tx('Confirmer la suppression'))) return;
-        delete S.d.botPerso; delete S.d.botPositions; BP.cache.clear(); sauver(); rendrePerso(); majAdversaires();
-      } }, tx('Supprimer')));
+    ligne.append(el('button', { class: 'b g', onclick: () => {
+      $('#jouer-adversaire').value = 'perso'; choisirAdversaire(); if (typeof majElo === 'function') majElo(J.elo); window.scrollTo(0, 0);
+    } }, tx('Jouer contre lui')));
+    if (bp.miroir) {
+      ligne.append(el('button', { class: 'b g', onclick: () => {
+        $('#jouer-adversaire').value = 'miroir'; choisirAdversaire(); if (typeof majElo === 'function') majElo(J.elo); window.scrollTo(0, 0);
+      } }, tx('Jouer contre toi-même')));
+    }
+    ligne.append(el('button', { class: 'b g', onclick: (e) => {
+      if (!confirmerDeux(e.currentTarget, tx('Confirmer la suppression'))) return;
+      delete S.d.botPerso; delete S.d.botPositions; BP.cache.clear(); sauver(); rendrePerso(); majAdversaires();
+    } }, tx('Supprimer')));
   }
   z.append(ligne);
   if (BP.erreur) z.append(el('p', { class: 'msg', style: 'margin:10px 0 0' }, BP.erreur));
 }
-/* Le choix de l'adversaire : standard, personnalisé ou coriace. */
+/* Le choix de l'adversaire : standard, personnalisé, coriace ou miroir. */
 function majAdversaires() {
   const s = $('#jouer-adversaire'); if (!s) return;
-  const ok = !!botPerso();
-  for (const o of s.options) if (o.value !== 'standard') o.disabled = !ok;
+  const bp = botPerso();
+  for (const o of s.options) {
+    if (o.value === 'standard') o.disabled = false;
+    else if (o.value === 'miroir') o.disabled = !(bp && bp.miroir);
+    else o.disabled = !bp;
+  }
   const voulu = S.d.reglages.botAdversaire || 'standard';
-  s.value = ok || voulu === 'standard' ? voulu : 'standard';
+  const ok = bp && (voulu !== 'miroir' || bp.miroir);
+  s.value = ok ? voulu : 'standard';
 }
 function choisirAdversaire() {
   S.d.reglages.botAdversaire = $('#jouer-adversaire').value; sauver();

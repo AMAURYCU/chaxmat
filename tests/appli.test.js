@@ -199,5 +199,85 @@ test('application', { timeout: 600000 }, async (t) => {
     await f.ctx.close();
   });
 
+  await t.test('bot humain Maia', async () => {
+    await page.click('nav button[data-onglet="jouer"]');
+    await page.waitForFunction(() => !document.getElementById('jouer-accueil').hidden);
+    await page.evaluate(() => {
+      window.__origBotTest = { suitLivre: Bot.suitLivre, tempsReflexion: Bot.tempsReflexion };
+      Bot.suitLivre = () => 0;
+      Bot.tempsReflexion = () => 0;
+    });
+    try {
+      await page.fill('#jouer-texte', '');
+      await page.waitForTimeout(250);
+      await page.selectOption('#jouer-camp', 'w');
+      await page.selectOption('#jouer-adversaire', 'standard');
+      await page.selectOption('#jouer-pendule', '');
+      await page.click('#jouer-go');
+      await page.waitForFunction(() => J.enCours && !J.botPense && J.jeu.turn() === 'w', null, { timeout: 30000 });
+      for (let k = 0; k < 3; k++) {
+        const avant = await page.evaluate(() => {
+          const ply = J.jeu.history().length;
+          coupHumain(J.jeu.moves({ verbose: true })[0]);
+          return ply;
+        });
+        await page.waitForFunction((p) => J.enCours && !J.botPense && J.jeu.history().length >= p + 2, avant, { timeout: 60000 });
+        assert.strictEqual(await page.evaluate(() => J.moteurBot), 'maia');
+      }
+      assert.deepStrictEqual(suivi.erreurs, []);
+      assert.deepStrictEqual(suivi.csp, []);
+
+      await page.evaluate(() => {
+        J.enCours = false; J.botPense = false; J.jeton++;
+        clearInterval(J.minuteur);
+        if (J.moteur) J.moteur.arreter();
+        J.fin = null;
+        vueJouer();
+      });
+
+      await page.evaluate(() => { creerBotPerso(); });
+      await page.waitForFunction(() => !BP.enCours, null, { timeout: 180000 });
+      const bpEtat = await page.evaluate(() => ({
+        erreur: BP.erreur,
+        elo: S.d.botPerso && S.d.botPerso.maia && S.d.botPerso.maia.elo,
+        miroir: !!(S.d.botPerso && S.d.botPerso.miroir),
+        miroirDesactive: document.querySelector('#jouer-adversaire option[value="miroir"]').disabled,
+      }));
+      assert.strictEqual(bpEtat.erreur, null, String(bpEtat.erreur));
+      assert.ok(bpEtat.elo >= 600 && bpEtat.elo <= 2600, String(bpEtat.elo));
+      assert.strictEqual(bpEtat.miroir, true);
+      assert.strictEqual(bpEtat.miroirDesactive, false);
+
+      await page.selectOption('#jouer-adversaire', 'miroir');
+      await page.selectOption('#jouer-camp', 'w');
+      await page.click('#jouer-go');
+      await page.waitForFunction(() => J.enCours && !J.botPense && J.jeu.turn() === 'w', null, { timeout: 30000 });
+      const avantMiroir = await page.evaluate(() => {
+        const ply = J.jeu.history().length;
+        coupHumain(J.jeu.moves({ verbose: true })[0]);
+        return ply;
+      });
+      await page.waitForFunction((p) => J.enCours && !J.botPense && J.jeu.history().length >= p + 2, avantMiroir, { timeout: 60000 });
+      await page.evaluate(() => {
+        J.enCours = false; J.botPense = false; J.jeton++;
+        clearInterval(J.minuteur);
+        if (J.moteur) J.moteur.arreter();
+        J.fin = null;
+        vueJouer();
+      });
+      await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 15000 });
+      assert.deepStrictEqual(suivi.erreurs, []);
+      assert.deepStrictEqual(suivi.csp, []);
+    } finally {
+      await page.evaluate(() => {
+        if (window.__origBotTest) {
+          Bot.suitLivre = window.__origBotTest.suitLivre;
+          Bot.tempsReflexion = window.__origBotTest.tempsReflexion;
+          delete window.__origBotTest;
+        }
+      });
+    }
+  });
+
   assert.deepStrictEqual(suivi.erreurs, [], 'aucune erreur JavaScript');
 });
