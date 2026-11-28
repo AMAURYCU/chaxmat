@@ -659,7 +659,7 @@ button.lien.danger:hover{color:var(--danger)}
 .lecon-sommaire a.lien-section{color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-2);
   text-underline-offset:3px}
 .lecon-sommaire a.lien-section:hover{color:var(--accent-2);text-decoration-color:var(--accent)}
-#ouv-lecon{max-width:860px}
+#ouv-lecon,#ent-lecon{max-width:860px}
 .lecon-titre{font-size:clamp(1.7rem,4.2vw,2.4rem);margin:4px 0 6px;line-height:1.1}
 .lecon-chapeau{font-size:1.06rem;line-height:1.65;color:var(--ink);margin:0 0 18px}
 .lecon-chapeau p{margin:.5em 0}
@@ -677,6 +677,8 @@ button.lien.danger:hover{color:var(--danger)}
   margin:16px 0;max-width:72ch}
 .lecon-cle p{margin:.3em 0}
 .lecon-cle.alerte, .lecon-cle .alerte{border-color:var(--danger)}
+.lecon-tesparties{border:1px solid var(--line);border-left:3px solid var(--info);background:var(--surface);
+  padding:12px 16px;margin:16px 0;max-width:72ch}
 .lecon-liste{margin:.6em 0;padding-left:1.4em;max-width:72ch}
 .lecon-liste li{margin:.35em 0}
 .tscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}
@@ -934,11 +936,15 @@ button.lien{background:none;border:none;color:var(--accent-2);text-decoration:un
 .maj-etat{color:var(--ink-2)}
 .maj-etat.maj-erreur{color:var(--danger)}
 /* Entraînement : mats et finales */
+.fin-lecons{margin:0 0 12px}
+.fin-lecons button.lien{padding:0}
 h4.fin-groupe{margin:16px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-weight:500}
 .fin-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
-button.fin-theme{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:10px 12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}
-button.fin-theme:hover{border-color:var(--accent)}
-button.fin-theme strong{font-family:inherit;font-size:14.5px;font-weight:600}
+.fin-theme{display:flex;align-items:stretch;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.fin-theme:hover{border-color:var(--accent)}
+.fin-theme-btn{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:10px 12px;border:none;background:none;color:inherit;cursor:pointer;font:inherit}
+.fin-theme-btn strong{font-family:inherit;font-size:14.5px;font-weight:600}
+.fin-theme-lecon{align-self:center;margin:6px 8px 6px 0;padding:4px 9px;font-size:11.5px;flex:0 0 auto}
 .fin-meta{font-size:12.5px;color:var(--muted);font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
 .fin-idee{margin:10px 0;padding:10px 12px;border-left:3px solid var(--accent);background:var(--sunk);font-size:14.5px;line-height:1.55}
 #fin-promo{margin:10px 0}

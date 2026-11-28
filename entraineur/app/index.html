@@ -205,7 +205,7 @@
   <!-- =============================== ENTRAINEMENT =============================== -->
   <section class="panneau" id="p-entrainement">
     <h2>Entraînement</h2>
-    <p class="sous">Cinq chantiers : tes erreurs d'ouverture, tes gaffes en jeu, tes répertoires, les quiz des leçons, et les mats et finales.</p>
+    <p class="sous">Six chantiers : tes erreurs d'ouverture, tes gaffes en jeu, tes répertoires, les quiz des leçons, les mats et finales, et les tactiques.</p>
 
     <div id="ent-accueil">
       <section class="bloc-ent seance-jour" id="bloc-seance"></section>
@@ -254,7 +254,7 @@
 
       <section class="bloc-ent" id="bloc-quiz-ouv">
         <div class="bloc-h">
-          <h3>4 · Quiz d'ouverture</h3>
+          <h3>4 · Quiz des leçons</h3>
           <span class="tag" id="cpt-quiz-ouv">0</span>
         </div>
         <p class="sous">Les quiz des leçons : la position se rejoue depuis le début, puis tu trouves tes coups.
@@ -273,6 +273,15 @@
           le gain ou la nulle, tu le sais tout de suite. Chaque thème a son niveau, de 1 à 3 : il monte d'un quart
           quand tu réussis sans faute ni indice, et les positions deviennent plus longues ou plus étroites.</p>
         <div id="finales-themes"></div>
+      </section>
+
+      <section class="bloc-ent" id="bloc-tactiques" hidden>
+        <div class="bloc-h">
+          <h3>6 · Tactiques</h3>
+          <span class="tag" id="cpt-tactiques"></span>
+        </div>
+        <p class="sous">Les motifs tactiques expliqués, leurs quiz, les positions de tes parties où ils gagnaient, et des parties contre le bot sur le motif.</p>
+        <div id="tactiques-liste"></div>
       </section>
     </div>
 
@@ -319,6 +328,8 @@
         </div>
       </div>
     </div>
+
+    <div id="ent-lecon" hidden></div>
   </section>
 
   <!-- =============================== PROGRESSION =============================== -->

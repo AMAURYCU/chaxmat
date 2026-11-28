@@ -9,7 +9,14 @@
    langues), et avant ouvertures.js. */
 'use strict';
 (function () {
-  const PAR_LANGUE = { fr: 'lecons.js', en: 'lecons.en.js' };
-  const fichier = PAR_LANGUE[I18N.langue] || PAR_LANGUE.en;
-  document.write('<script src="' + fichier + '"></scr' + 'ipt>');
+  /* Fichiers traduits en anglais disponibles sur le disque ; les familles
+     absentes de cette liste chargent leur fichier français quelle que soit
+     la langue de l'interface. */
+  const ANGLAIS = new Set(['lecons.en.js']);
+  const FAMILLES = ['lecons', 'lecons-finales', 'lecons-tactiques'];
+  for (const base of FAMILLES) {
+    const en = base + '.en.js';
+    const fichier = I18N.langue !== 'fr' && ANGLAIS.has(en) ? en : base + '.js';
+    document.write('<script src="' + fichier + '"></scr' + 'ipt>');
+  }
 })();

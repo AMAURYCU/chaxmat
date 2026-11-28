@@ -694,6 +694,16 @@ function revanche(p) {
   const pd = clePendule(b.pendule);
   lancerPartie({ demande, camp, pendule: pd, elo: b.elo || p.eloAdv || J.elo, adversaire: b.perso || 'standard' });
 }
+/* Partie contre le bot ciblée sur un motif tactique (depuis Entraînement). */
+function jouerMotif(motif) {
+  const th = Bot.THEMES.find(t => t.id === motif);
+  if (!th) return;
+  onglet('jouer');
+  if (!J.eloManuel) majEloAuto();
+  const champ = $('#jouer-texte');
+  if (champ) { champ.value = tx(th.nom); majCompris(); }
+  lancerPartie({ demande: { type: 'jeu', motifs: [motif], finales: false } });
+}
 
 /* ------------------------------------------------------------- les coups */
 const uciDe = (m) => m.from + m.to + (m.promotion || '');
@@ -1439,32 +1449,44 @@ function bilanTactique(B, z) {
   if (n.length) z.append(el('p', { class: 'sous', style: 'margin:0 0 8px' },
     tx('Ton niveau : {0}.', [n.map(m => `${noms[m].toLowerCase()} ${fmtNiv(niv[m][0])} → ${fmtNiv(niv[m][1])}`).join(' · ')])));
   /* les occasions que la partie a données d'elle-même (il faut l'analyse) */
-  if (!M.aEvals || !B.bests) return;
-  const offertes = new Set(occ.map(o => o.ply + 1));
-  const autres = [];
-  for (const nt of M.notes) {
-    if (!nt.mien || nt.perte === null || offertes.has(nt.i)) continue;
-    const k = M.coups[nt.i], best = B.bests[nt.i];
-    if (!best) continue;
-    const prec = nt.i ? M.coups[nt.i - 1].m : null;
-    const a = Bot.motifsDuCoup(k.fen, best, prec);
-    const ok = a.motifs.filter(m => voulus.has(m));
-    if (!ok.length) continue;
-    const trouvee = k.uci === best;
-    if (!trouvee && nt.perte < 150) continue;          // le meilleur coup ne gagnait presque rien de plus
-    autres.push({ i: nt.i, motif: ok[0], trouvee, best: Expl.sanDe(k.fen, best) });
+  if (M.aEvals && B.bests) {
+    const offertes = new Set(occ.map(o => o.ply + 1));
+    const autres = [];
+    for (const nt of M.notes) {
+      if (!nt.mien || nt.perte === null || offertes.has(nt.i)) continue;
+      const k = M.coups[nt.i], best = B.bests[nt.i];
+      if (!best) continue;
+      const prec = nt.i ? M.coups[nt.i - 1].m : null;
+      const a = Bot.motifsDuCoup(k.fen, best, prec);
+      const ok = a.motifs.filter(m => voulus.has(m));
+      if (!ok.length) continue;
+      const trouvee = k.uci === best;
+      if (!trouvee && nt.perte < 150) continue;          // le meilleur coup ne gagnait presque rien de plus
+      autres.push({ i: nt.i, motif: ok[0], trouvee, best: Expl.sanDe(k.fen, best) });
+    }
+    if (autres.length) {
+      z.append(sousTitre(tx('Les autres occasions de la partie')));
+      const l2 = el('ul', { class: 'bil-principes' });
+      for (const x of autres.slice(0, 8)) {
+        const k = M.coups[x.i];
+        l2.append(el('li', {}, el('span', { html: x.trouvee
+          ? tx('Coup {0} : {1}, bien vu.', [k.numero, mv(k, 'good') + ' (' + MOTIF_SEUL()[x.motif] + ')'])
+          : tx('Coup {0} : {1} au lieu de {2} ({3}).', [k.numero, mv(k, 'bad'), Expl.mvTxt(k.fen, x.best, 'good'), MOTIF_SEUL()[x.motif]]) }),
+        ' ', boutonCoup(Math.max(0, x.i - 1))));
+      }
+      z.append(l2);
+    }
   }
-  if (!autres.length) return;
-  z.append(sousTitre(tx('Les autres occasions de la partie')));
-  const l2 = el('ul', { class: 'bil-principes' });
-  for (const x of autres.slice(0, 8)) {
-    const k = M.coups[x.i];
-    l2.append(el('li', {}, el('span', { html: x.trouvee
-      ? tx('Coup {0} : {1}, bien vu.', [k.numero, mv(k, 'good') + ' (' + MOTIF_SEUL()[x.motif] + ')'])
-      : tx('Coup {0} : {1} au lieu de {2} ({3}).', [k.numero, mv(k, 'bad'), Expl.mvTxt(k.fen, x.best, 'good'), MOTIF_SEUL()[x.motif]]) }),
-    ' ', boutonCoup(Math.max(0, x.i - 1))));
+  const leconsMotifs = [];
+  if (typeof sectionMotif === 'function') {
+    for (const m of voulus) {
+      const ref = sectionMotif(m);
+      if (ref) leconsMotifs.push(el('button', { class: 'b g',
+        onclick: () => ouvrirLecon(ref.lecon.id, ref.section.id || ref.section.motif) },
+        tx('La leçon : {0}', [ref.section.titre])));
+    }
   }
-  z.append(l2);
+  if (leconsMotifs.length) z.append(el('div', { class: 'ligne-ctrl', style: 'margin:8px 0 0' }, ...leconsMotifs));
 }
 
 /* --- la finale : y est-on arrivé, et qu'en as-tu fait */

@@ -386,13 +386,25 @@ async function remplirStockfish(k) {
 }
 
 /* ====================================================================== leçons
-   Le contenu vit dans lecons.js (window.LECONS). Une leçon :
-   { id, titre, camp, rep, sous, chapeau, sections: [{ id, titre, blocs: [...] }] }
-   Blocs : p, h, liste, cle, seq, pos, lignes, table. */
+   Trois familles au même format : ouvertures (window.LECONS), mats et finales
+   (window.LECONS_FINALES, type: 'finale') et tactiques (window.LECONS_TACTIQUES,
+   type: 'tactique'). Blocs : p, h, liste, cle, seq, pos, lignes, table,
+   tesparties. */
 
 /* les leçons dans la langue de l'interface (lecons.en.js…), sinon en anglais, sinon en français */
-const lecons = () => (I18N.langue !== 'fr'
-  && (window['LECONS_' + I18N.langue.toUpperCase()] || window.LECONS_EN)) || window.LECONS || [];
+const leconsDeFamille = (nom) => (I18N.langue !== 'fr'
+  && (window[nom + '_' + I18N.langue.toUpperCase()] || window[nom + '_EN'])) || window[nom] || [];
+const lecons = () => leconsDeFamille('LECONS');
+const leconsFinales = () => leconsDeFamille('LECONS_FINALES');
+const leconsTactiques = () => leconsDeFamille('LECONS_TACTIQUES');
+const toutesLecons = () => [...lecons(), ...leconsFinales(), ...leconsTactiques()];
+
+function sectionMotif(motif) {
+  for (const l of leconsTactiques()) {
+    for (const s of (l.sections || [])) if (s.motif === motif) return { lecon: l, section: s };
+  }
+  return null;
+}
 
 function rendreLecons() {
   const z = $('#liste-lecons'); z.innerHTML = '';
@@ -422,10 +434,24 @@ function rendreLecons() {
 }
 
 function ouvrirLecon(id, section) {
-  S.leconOuverte = id;
-  if (!$('#p-ouvertures').classList.contains('actif')) onglet('ouvertures');
-  else afficherLecon(id);
-  const cible = section ? document.getElementById('lec-' + section) : null;
+  const l = toutesLecons().find(x => x.id === id);
+  if (!l) return;
+  let conteneur;
+  if (l.type === 'finale' || l.type === 'tactique') {
+    if (!$('#p-entrainement').classList.contains('actif')) onglet('entrainement');
+    conteneur = afficherLeconEnt(l);
+  } else {
+    S.leconOuverte = id;
+    if (!$('#p-ouvertures').classList.contains('actif')) onglet('ouvertures');
+    else afficherLecon(id);
+    conteneur = $('#ouv-lecon');
+  }
+  let cible = null;
+  if (section && conteneur) {
+    const sec = (l.sections || []).find(s => s.id === section || s.theme === section || s.motif === section);
+    const sid = sec ? (sec.id || sec.theme || sec.motif) : section;
+    cible = conteneur.querySelector('[id="lec-' + sid + '"]') || document.getElementById('lec-' + sid);
+  }
   if (cible) cible.scrollIntoView({ behavior: 'smooth', block: 'start' });
   else window.scrollTo(0, 0);
 }
@@ -434,26 +460,63 @@ function fermerLecon() {
   vueOuvertures();
   window.scrollTo(0, 0);
 }
+function fermerLeconEnt() {
+  const z = $('#ent-lecon'); if (z) z.hidden = true;
+  vueEntrainement();
+  window.scrollTo(0, 0);
+}
 
 function afficherLecon(id) {
   const l = lecons().find(x => x.id === id);
   if (!l) { S.leconOuverte = null; vueOuvertures(); return; }
   $('#ouv-accueil').hidden = true;
   const z = $('#ouv-lecon'); z.hidden = false;
-  /* Déjà dessinée, et les répertoires n'ont pas bougé depuis : les blocs
-     « lignes » se lisent dans le répertoire, une modification dans l'éditeur
-     doit donc redessiner la leçon. */
-  const sig = id + '|' + listeReps().map(x => x.id + ':' + (x.maj || 0)).join(',');
-  if (z.dataset.lecon === sig && z.childNodes.length) return;
-  z.dataset.lecon = sig; z.innerHTML = '';
-  const r = listeReps().find(x => (x.origine || x.id) === l.rep);
-  z.append(
+  rendreLecon(l, z, { retour: fermerLecon, libelleRetour: '← Ouvertures' });
+}
+
+function afficherLeconEnt(l) {
+  if (typeof arreterDrill === 'function') arreterDrill();
+  if (typeof abandonF === 'function' && typeof FIN !== 'undefined' && FIN.enCours) { abandonF(); FIN.jeton++; }
+  $('#ent-accueil').hidden = true;
+  $('#ent-drill').hidden = true;
+  if ($('#fin-seance')) $('#fin-seance').hidden = true;
+  const z = $('#ent-lecon');
+  if (!z) return null;
+  z.hidden = false;
+  rendreLecon(l, z, { retour: fermerLeconEnt, libelleRetour: tx('← Entraînement') });
+  return z;
+}
+
+function sigLecon(l) {
+  if (l.type === 'tactique') {
+    const ex = Object.values(S.d.exos || {}).filter(x => x.type === 'gaffe' && x.solution);
+    return l.id + '|t|' + ex.map(x => x.id + ':' + x.solution).join(',');
+  }
+  if (l.type === 'finale') return l.id + '|f';
+  return l.id + '|' + listeReps().map(x => x.id + ':' + (x.maj || 0)).join(',');
+}
+
+function enteteLecon(l) {
+  if (l.type === 'finale') return tx('Leçon · finales');
+  if (l.type === 'tactique') return tx('Leçon · tactique');
+  return tx('Leçon · {0}', [campNom(l.camp)]);
+}
+
+function rendreLecon(l, conteneur, opts) {
+  const { retour, libelleRetour } = opts || {};
+  /* Déjà dessinée, et les données dont elle dépend n'ont pas bougé depuis :
+     les blocs « lignes » lisent le répertoire, « tesparties » lit S.d.exos. */
+  const sig = sigLecon(l);
+  if (conteneur.dataset.lecon === sig && conteneur.childNodes.length) return;
+  conteneur.dataset.lecon = sig; conteneur.innerHTML = '';
+  const r = l.rep ? listeReps().find(x => (x.origine || x.id) === l.rep) : null;
+  conteneur.append(
     el('div', { class: 'ligne-ctrl', style: 'margin:0 0 14px' },
-      el('button', { class: 'b g', onclick: fermerLecon }, '← Ouvertures'),
+      el('button', { class: 'b g', onclick: retour }, libelleRetour),
       r ? el('button', { class: 'b g', onclick: () => { onglet('entrainement'); demarrerArbre({ rep: r.id, portee: 'tout', prof: 0 }); } },
         tx('S’entraîner sur le répertoire')) : null,
       r ? el('button', { class: 'b g', onclick: () => ouvrirRepEditeur(r.id) }, tx('Ouvrir dans l’éditeur')) : null),
-    el('p', { class: 'eyebrow' }, tx('Leçon · {0}', [campNom(l.camp)])),
+    el('p', { class: 'eyebrow' }, enteteLecon(l)),
     el('h2', { class: 'lecon-titre' }, l.titre),
     l.sous ? el('p', { class: 'sous', style: 'margin:0 0 14px', html: comptesLecon(l.sous, l) }) : null,
     l.chapeau ? el('div', { class: 'lecon-chapeau', html: l.chapeau }) : null,
@@ -461,22 +524,26 @@ function afficherLecon(id) {
       el('span', {}, el('i', { class: 'c' }), tx('la pièce dont parle l’explication')),
       el('span', {}, el('i', { class: 'd' }), tx('la pièce en danger, ou la cible'))),
     el('nav', { class: 'lecon-sommaire-nav', 'aria-label': tx('Sommaire') },
-      ...l.sections.map((s, i) => el('button', { class: 'b g', onclick: () => {
-        const c = document.getElementById('lec-' + s.id);
-        if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } }, `${i + 1}. ${s.titre}`))));
+      ...l.sections.map((s, i) => {
+        const sid = s.id || s.theme || s.motif || String(i);
+        return el('button', { class: 'b g', onclick: () => {
+          const c = conteneur.querySelector('[id="lec-' + sid + '"]') || document.getElementById('lec-' + sid);
+          if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } }, `${i + 1}. ${s.titre}`);
+      })));
   l.sections.forEach((s, i) => {
-    const sec = el('section', { class: 'lecon-section', id: 'lec-' + s.id },
+    const sid = s.id || s.theme || s.motif || String(i);
+    const sec = el('section', { class: 'lecon-section', id: 'lec-' + sid },
       el('div', { class: 'lecon-sh' }, el('span', { class: 'eyebrow' }, `${i + 1} / ${l.sections.length}`), el('span', { class: 'regle' })),
       el('h3', { class: 'lecon-h' }, s.titre));
     for (const b of s.blocs) {
-      try { sec.append(blocLecon(b, l)); }
+      try { sec.append(blocLecon(b, l, s)); }
       catch (e) { console.error('bloc de leçon', b, e); sec.append(el('div', { class: 'msg ko' }, tx('Bloc illisible : ') + e.message)); }
     }
-    z.append(sec);
+    conteneur.append(sec);
   });
-  z.append(el('div', { class: 'ligne-ctrl', style: 'margin:30px 0 0' },
-    el('button', { class: 'b g', onclick: fermerLecon }, '← Ouvertures'),
+  conteneur.append(el('div', { class: 'ligne-ctrl', style: 'margin:30px 0 0' },
+    el('button', { class: 'b g', onclick: retour }, libelleRetour),
     el('button', { class: 'b g', onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) }, tx('↑ Haut de la leçon'))));
 }
 
@@ -519,14 +586,14 @@ const couleurFl = (c) => (c === 'r' ? FL_ROUGE : c === 'g' ? FL_GRIS : FL_VERT);
    répertoire (le même calcul que la carte du répertoire dans Ouvertures). */
 function comptesLecon(html, l) {
   if (!html || html.indexOf('{{') < 0) return html;
-  const r = listeReps().find(x => (x.origine || x.id) === l.rep);
+  const r = l.rep ? listeReps().find(x => (x.origine || x.id) === l.rep) : null;
   const st = r ? statsRep(r) : null;
   return html
     .replace(/\{\{positions\}\}/g, st ? (st.positions > 1 ? tx('{0} positions', [st.positions]) : tx('{0} position', [st.positions])) : tx('les positions'))
     .replace(/\{\{lignes\}\}/g, st ? tx('{0} fin{1} de ligne', [st.lignes, st.lignes > 1 ? 's' : '']) : tx('les lignes'));
 }
 
-function blocLecon(b, l) {
+function blocLecon(b, l, s) {
   switch (b.t) {
     case 'p': return el('p', { class: 'lecon-p', html: comptesLecon(b.html, l) });
     case 'h': return el('h4', { class: 'lecon-h4', html: b.html });
@@ -538,8 +605,26 @@ function blocLecon(b, l) {
     case 'pos': return blocPosition(b, l);
     case 'seq': return lecteurSequence(b, l);
     case 'lignes': return blocLignes(b, l);
+    case 'tesparties': return blocTesParties(b, l, s);
     default: return el('p', { html: b.html || '' });
   }
+}
+
+function blocTesParties(b, l, s) {
+  const motif = b.motif || (s && s.motif);
+  const liste = typeof exosDuMotif === 'function' ? exosDuMotif(motif) : [];
+  if (!liste.length) {
+    return el('div', { class: 'lecon-tesparties' },
+      el('p', { class: 'sous', style: 'margin:0' }, tx('Aucune pour l’instant dans tes parties analysées.')));
+  }
+  const titre = b.titre || (s && s.titre) || l.titre;
+  return el('div', { class: 'lecon-tesparties' },
+    el('p', { style: 'margin:0' }, tx('Dans tes parties : {0} position(s) où un coup de ce genre gagnait.', [liste.length])),
+    el('div', { class: 'ligne-ctrl', style: 'margin:10px 0 0' },
+      el('button', { class: 'b', onclick: () => {
+        if (!$('#p-entrainement').classList.contains('actif')) onglet('entrainement');
+        demarrerExos('gaffe', null, { liste: exosDuMotif(motif), titre });
+      } }, tx('T’entraîner sur ces positions'))));
 }
 
 /* Un échiquier de leçon : celui des exercices, en grand, avec les coordonnées. */
@@ -567,9 +652,10 @@ function plateauLecon(fen, fleches, orient, marques) {
 
 function blocPosition(b, l) {
   const j = jeuDe(b);
+  const camp = b.camp || l.camp || 'w';
   const fl = (b.fleches || []).map(([u, c]) => [u, couleurFl(c)]);
   return el('figure', { class: 'lecon-fig' },
-    el('div', { class: 'lecon-plateau' }, plateauLecon(j.fen(), fl, b.orientation || l.camp, b.marques)),
+    el('div', { class: 'lecon-plateau' }, plateauLecon(j.fen(), fl, b.orientation || camp, b.marques)),
     b.legende ? el('figcaption', { html: b.legende }) : null);
 }
 
@@ -584,6 +670,7 @@ const uciDeMove = (m) => m.from + m.to + (m.promotion || '');
 
 function executerQuiz(q, o) {
   const p = o.plateau, camp = o.camp, orient = o.orient || camp;
+  const debut = q.debut || [], legendes = q.legendes || [];
   let jeton = 0, jeu = null, i = 0, fautes = 0, indice = false, faute = false, sans = [], etats = [], enAttente = false;
   const majFil = () => { if (o.fil) o.fil(sans.slice(), etats.slice()); };
   const marquerDernier = (m) => { p.persistantes = { [m.from]: 'dernier', [m.to]: 'dernier' }; p.marquer(p.persistantes); };
@@ -601,9 +688,9 @@ function executerQuiz(q, o) {
     p.position(jeu.fen(), orient);
     majFil();
     if (o.expliquer) o.expliquer('');
-    o.ecrire(q.debut.length ? tx('La position se rejoue depuis le début…') : tx('C’est parti.'), '');
+    o.ecrire(debut.length ? tx('La position se rejoue depuis le début…') : tx('C’est parti.'), '');
     await _pause(350);
-    for (const s of q.debut) {
+    for (const s of debut) {
       if (t !== jeton) return;
       const m = jeu.move(s);
       sans.push(m.san); etats.push('att'); majFil();
@@ -647,7 +734,7 @@ function executerQuiz(q, o) {
       if (typeof Son !== 'undefined') Son.jouer('faux');
       p.marquer(Object.assign({ [vers]: 'err' }, p.persistantes || {}));
       o.ecrire(tx('<span class="mv bad">{0}</span> : ce n’est pas le coup. Lis l’explication, puis réessaie.', [fr(joue.san)]), 'ko');
-      if (o.expliquer) o.expliquer(q.legendes[i] || '');
+      if (o.expliquer) o.expliquer(legendes[i] || '');
       return;
     }
     enAttente = false; p.onCoup = null;
@@ -655,7 +742,7 @@ function executerQuiz(q, o) {
     const m = jeu.move(q.coups[i]);
     sans.push(m.san); etats.push(faute ? 'ko' : 'ok'); majFil();
     o.ecrire(tx('<span class="mv good">{0}</span> — c’est ça.', [libelle(avant, m.san)]), 'ok');
-    if (o.expliquer) o.expliquer(q.legendes[i] || '');
+    if (o.expliquer) o.expliquer(legendes[i] || '');
     await p.animerVers(jeu.fen(), m, orient);
     if (t !== jeton) return;
     marquerDernier(m);
@@ -680,7 +767,7 @@ function executerQuiz(q, o) {
       p.marquer(Object.assign({ [a.from]: 'sel', [a.to]: 'cible' }, p.persistantes || {}));
       if (typeof Son !== 'undefined') Son.jouer('indice');
       o.ecrire(tx('La pièce à jouer est marquée, sa case d’arrivée est pointée. Le quiz comptera comme raté.'), 'info');
-      if (o.expliquer) o.expliquer(q.legendes[i] || '');
+      if (o.expliquer) o.expliquer(legendes[i] || '');
     },
     get enCours() { return enAttente; },
   };
@@ -691,10 +778,11 @@ function executerQuiz(q, o) {
 /* ------------------------------------------------ quiz : registre et suivi */
 function tousLesQuiz() {
   const out = [];
-  for (const l of lecons()) for (const q of (l.quiz || [])) out.push(Object.assign({ cle: l.id + ':' + q.id, lecon: l }, q));
+  for (const l of toutesLecons()) for (const q of (l.quiz || [])) out.push(Object.assign({ cle: l.id + ':' + q.id, lecon: l }, q));
   return out;
 }
 const quizDe = (l, id) => (l.quiz || []).find((q) => q.id === id) || null;
+const campQuiz = (q) => q.camp || (q.lecon && q.lecon.camp) || 'w';
 /* Le titre d'un quiz donne souvent la réponse (« 6.Cc3 puis Dxb7 »). Pendant le
    quiz on n'affiche que la position de départ : le dernier coup joué avant ton
    premier coup à trouver. Le vrai titre apparaît une fois le quiz fini. */
@@ -712,7 +800,7 @@ function titreQuiz(q, camp) {
   return dernier ? tx('Après {0}', [dernier]) : tx('Depuis la position de départ');
 }
 function varianteDe(vid) {
-  for (const l of lecons()) if (l.variantes && l.variantes[vid]) return { l, v: l.variantes[vid] };
+  for (const l of toutesLecons()) if (l.variantes && l.variantes[vid]) return { l, v: l.variantes[vid] };
   return null;
 }
 function suiviQuiz(cle) { return (S.d.quizOuv || {})[cle] || null; }
@@ -750,7 +838,8 @@ function etapesDe(def, camp) {
 
 function lecteurSequence(b, l, opts) {
   opts = opts || {};
-  const camp = l.camp, orient = b.orientation || camp;
+  const campBase = b.camp || l.camp || 'w', orientBase = b.orientation || campBase;
+  let camp = campBase, orient = orientBase;
   const quizIds = (b.quiz || []).filter((id) => quizDe(l, id));
   let etapes = [], i = 0, mode = 'ligne', iLigne = 0, ctl = null;
 
@@ -810,6 +899,8 @@ function lecteurSequence(b, l, opts) {
     if (!r) return;
     if (mode === 'quiz') quitterQuiz(false);
     mode = 'variante';
+    camp = r.v.camp || campBase;
+    orient = r.v.orientation || (r.v.camp ? camp : orientBase);
     const qv = quizDe(r.l, vid);
     bandeau.innerHTML = '';
     bandeau.append(
@@ -825,6 +916,7 @@ function lecteurSequence(b, l, opts) {
   function retourLigne() {
     if (mode === 'quiz') quitterQuiz(false);
     mode = 'ligne'; bandeau.hidden = true;
+    camp = campBase; orient = orientBase;
     charger(b); aller(iLigne);
   }
 
@@ -837,7 +929,7 @@ function lecteurSequence(b, l, opts) {
     quizIds.forEach((id, k) => {
       const q = quizDe(l, id), e = suiviQuiz(l.id + ':' + id);
       quizListe.append(el('button', { class: 'lseq-qitem' + (e ? (e.rate ? ' rate' : ' fait') : ''), onclick: () => lancerQuiz(k) },
-        el('span', { class: 'lseq-qnum' }, `${k + 1}`), el('span', { html: titreQuiz(q, camp) }),
+        el('span', { class: 'lseq-qnum' }, `${k + 1}`), el('span', { html: titreQuiz(q, q.camp || camp) }),
         e ? el('span', { class: 'tag ' + (e.rate ? 'red' : 'grn') }, e.rate ? tx('raté') : tx('réussi')) : null));
     });
   }
@@ -848,10 +940,11 @@ function lecteurSequence(b, l, opts) {
     const avant = mode === 'quiz' ? (boite.dataset.avant || 'ligne') : mode;
     boite.dataset.avant = avant;
     mode = 'quiz';
+    const qCamp = q.camp || camp, qOrient = q.orientation || (q.camp ? qCamp : orient);
     const k = quizIds.indexOf(q.id);
     bandeau.innerHTML = '';
     const entete = (t) => `Quiz${k >= 0 && quizIds.length > 1 ? ` ${k + 1}/${quizIds.length}` : ''} · ${t}`;
-    bandeau.append(el('span', { class: 'lseq-bandeau-t', html: entete(titreQuiz(q, camp)) }));
+    bandeau.append(el('span', { class: 'lseq-bandeau-t', html: entete(titreQuiz(q, qCamp)) }));
     bandeau.hidden = false;
     nav.hidden = true; qctrl.hidden = false; coups.innerHTML = '';
     qctrl.innerHTML = '';
@@ -864,7 +957,7 @@ function lecteurSequence(b, l, opts) {
     const pl = new Plateau(svg);
     expl.hidden = true;
     ctl = executerQuiz(q, {
-      plateau: pl, camp, orient,
+      plateau: pl, camp: qCamp, orient: qOrient,
       ecrire: (h, c) => { leg.className = 'lseq-leg msg ' + (c || ''); leg.innerHTML = h; },
       expliquer: (h) => { expl.hidden = !h; expl.innerHTML = h ? tx('<strong>L’explication :</strong> ') + h : ''; },
       fil: (sans) => {
@@ -894,7 +987,7 @@ function lecteurSequence(b, l, opts) {
     mode = 'ligne'; bandeau.hidden = true;
     if (restaurer) {
       if (avant === 'variante' && boite.dataset.vid) montrerVariante(boite.dataset.vid);
-      else { charger(b); aller(iLigne); }
+      else { camp = campBase; orient = orientBase; charger(b); aller(iLigne); }
     }
   }
 
@@ -944,6 +1037,7 @@ function ouvrirVisionneuse(vid) {
   if (!r) return;
   fermerVisionneuse();
   const def = { t: 'seq', debut: r.v.debut, coups: r.v.coups, legendes: r.v.legendes, fin: r.v.fin, fen: r.v.fen,
+    camp: r.v.camp, orientation: r.v.orientation, couleurs: r.v.couleurs, marques: r.v.marques,
     titre: r.v.titre, quiz: quizDe(r.l, vid) ? [vid] : [] };
   const lect = lecteurSequence(def, r.l);
   const fond = el('div', { class: 'visio-fond', onclick: (e) => { if (e.target === fond) fermerVisionneuse(); } },
@@ -957,8 +1051,14 @@ function ouvrirVisionneuse(vid) {
   lect.focus();
 }
 
-/* ============================================ entraînement : quiz d'ouverture */
+/* ============================================ entraînement : quiz des leçons */
 let QO = null;     // session en cours
+
+function prefixeQuiz(l) {
+  if (l && l.type === 'finale') return tx('Quiz de finale — ');
+  if (l && l.type === 'tactique') return tx('Quiz de tactique — ');
+  return tx('Quiz d’ouverture — ');
+}
 
 function majBlocQuizOuv() {
   const z = $('#quiz-ouv-liste'); if (!z) return;
@@ -968,15 +1068,16 @@ function majBlocQuizOuv() {
      pastille d'Entraînement) ; les quiz jamais faits sont comptés à part. */
   let aRevoirTotal = 0, nouveauxTotal = 0;
   if (!tous.length) z.append(el('div', { class: 'vide' }, tx('Aucun quiz : les quiz viennent des leçons.')));
-  for (const l of lecons()) {
-    const qs = tous.filter((q) => q.lecon === l);
+  for (const l of toutesLecons()) {
+    const qs = tous.filter((q) => q.lecon.id === l.id);
     if (!qs.length) continue;
     const revoir = qs.filter((q) => { const e = suiviQuiz(q.cle); return e && Rep.estDue(e.srs, Date.now()); });
     const nouveaux = qs.filter((q) => !suiviQuiz(q.cle));
     const rates = qs.filter((q) => (suiviQuiz(q.cle) || {}).rate);
     aRevoirTotal += revoir.length; nouveauxTotal += nouveaux.length;
     z.append(el('div', { class: 'exo-item rep-ent' },
-      el('span', { class: 'rep-pion ' + l.camp, 'aria-hidden': 'true' }),
+      l.camp ? el('span', { class: 'rep-pion ' + l.camp, 'aria-hidden': 'true' })
+        : el('span', { class: 'tag' }, l.type === 'finale' ? tx('Finales') : tx('Tactiques')),
       el('strong', {}, l.titre),
       el('span', { class: 'tag' }, tx('{0} quiz', [qs.length])),
       revoir.length ? el('span', { class: 'tag amb' }, tx('{0} à revoir', [revoir.length]))
@@ -1000,7 +1101,7 @@ function demarrerQuizOuv(liste, titre) {
   const l2 = liste.slice();
   for (let k = l2.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [l2[k], l2[r]] = [l2[r], l2[k]]; }
   arreterDrill();
-  const p = boiteDrill(tx('Quiz d’ouverture — ') + titre, '');
+  const p = boiteDrill(prefixeQuiz(l2[0] && l2[0].lecon) + titre, '');
   QO = { liste: l2, i: 0, reussis: 0, rates: 0, ctl: null };
   S.drill = 'quiz-ouv';
   D = D || {}; D.plateau = p;
@@ -1013,11 +1114,12 @@ function quizOuvCourant() {
   if (QO.ctl) QO.ctl.arreter();
   const q = QO.liste[QO.i];
   if (!q) return finQuizOuv();
-  $('#drill-titre').textContent = tx('Quiz d’ouverture — ') + q.lecon.titre;
-  $('#drill-sous').innerHTML = `Quiz ${QO.i + 1}/${QO.liste.length} · ${titreQuiz(q, q.lecon.camp)}`;
+  const camp = campQuiz(q);
+  $('#drill-titre').textContent = prefixeQuiz(q.lecon) + q.lecon.titre;
+  $('#drill-sous').innerHTML = `Quiz ${QO.i + 1}/${QO.liste.length} · ${titreQuiz(q, camp)}`;
   $('#drill-idee').innerHTML = '';
   QO.ctl = executerQuiz(q, {
-    plateau: D.plateau, camp: q.lecon.camp, orient: q.lecon.camp,
+    plateau: D.plateau, camp, orient: camp,
     ecrire: (h, c) => msg(h, c),
     expliquer: (h) => { $('#drill-idee').innerHTML = h ? tx('<div class="msg"><strong>L’explication :</strong> {0}</div>', [h]) : ''; },
     fil: (sans, etats) => fil(sans, etats, q.fen),

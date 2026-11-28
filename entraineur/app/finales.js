@@ -434,6 +434,21 @@ const objectifsDe = (th) => [...new Set(Object.values(th.cotes))];
 function rendreFinales() {
   const z = $('#finales-themes'); if (!z) return;
   z.innerHTML = '';
+  const lecs = typeof leconsFinales === 'function' ? leconsFinales() : [];
+  const parTheme = new Map();
+  for (const l of lecs) {
+    for (const s of (l.sections || [])) {
+      if (s.theme && !parTheme.has(s.theme)) parTheme.set(s.theme, { lecon: l, section: s });
+    }
+  }
+  if (lecs.length) {
+    z.append(el('p', { class: 'sous fin-lecons' },
+      tx('Les leçons :'),
+      ...lecs.flatMap((l, i) => [
+        i ? ' · ' : ' ',
+        el('button', { type: 'button', class: 'lien', onclick: () => ouvrirLecon(l.id) }, l.titre),
+      ])));
+  }
   const st = statsFinales();
   let total = 0;
   for (const [g, nomG] of Finales.GROUPES) {
@@ -443,10 +458,14 @@ function rendreFinales() {
       if (s) total += s.reussites || 0;
       const o = objectifsDe(th);
       const [cls, tag] = o.length > 1 || o[0] === 'auto' ? ['', tx('gagner ou annuler')] : o[0] === 'gagner' ? ['grn', tx('gagner')] : ['amb', tx('annuler')];
-      grille.append(el('button', { class: 'fin-theme', 'data-theme': th.id, onclick: () => lancerFinale(th.id) },
-        el('strong', {}, tx(th.nom)),
-        el('span', { class: 'fin-meta' }, el('span', { class: 'tag ' + cls }, tag), ' ',
-          s && s.essais ? tx('niveau {0} · {1} sur {2}', [fmtNivF(s.niveau), s.reussites, s.essais]) : tx('niveau 1'))));
+      const ref = parTheme.get(th.id);
+      grille.append(el('div', { class: 'fin-theme', 'data-theme': th.id },
+        el('button', { type: 'button', class: 'fin-theme-btn', onclick: () => lancerFinale(th.id) },
+          el('strong', {}, tx(th.nom)),
+          el('span', { class: 'fin-meta' }, el('span', { class: 'tag ' + cls }, tag), ' ',
+            s && s.essais ? tx('niveau {0} · {1} sur {2}', [fmtNivF(s.niveau), s.reussites, s.essais]) : tx('niveau 1'))),
+        ref ? el('button', { type: 'button', class: 'b g fin-theme-lecon',
+          onclick: () => ouvrirLecon(ref.lecon.id, ref.section.id || ref.section.theme) }, tx('Leçon')) : null));
     }
     z.append(el('h4', { class: 'fin-groupe' }, tx(nomG)), grille);
   }
@@ -474,7 +493,7 @@ async function lancerFinale(id) {
   const th = Finales.THEMES.find(t => t.id === id); if (!th) return;
   const jeton = ++FIN.jeton;
   Object.assign(FIN, { th, pos: null, enCours: false, pense: true, attente: false, erreur: false, reprises: 0, indices: 0, coups: 0, indice: 0, fautes: new Set() });
-  $('#ent-accueil').hidden = true; $('#ent-drill').hidden = true; $('#fin-seance').hidden = false;
+  $('#ent-accueil').hidden = true; $('#ent-drill').hidden = true; if ($('#ent-lecon')) $('#ent-lecon').hidden = true; $('#fin-seance').hidden = false;
   if (!FIN.plateau) FIN.plateau = new Plateau($('#plateau-fin'));
   brancherFinales();
   FIN.plateau.onCoup = null;

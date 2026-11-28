@@ -913,5 +913,144 @@ test('application', { timeout: 600000 }, async (t) => {
     }
   });
 
+  await t.test('leçons de finales et de tactique', async () => {
+    await page.click('nav button[data-onglet="entrainement"]');
+    await page.waitForFunction(() => !document.getElementById('ent-accueil').hidden);
+
+    /* Chantier 5 : bouton « Leçon » sur « Roi et dame », sans bouton imbriqué */
+    const btnLecon = page.locator('#finales-themes .fin-theme[data-theme="mat-d"] button.fin-theme-lecon');
+    assert.strictEqual(await btnLecon.isVisible(), true, 'bouton Leçon sur la carte Roi et dame');
+    assert.strictEqual((await btnLecon.textContent()).trim(), 'Leçon');
+    assert.strictEqual(await page.evaluate(() => {
+      const b = document.querySelector('#finales-themes .fin-theme[data-theme="mat-d"] button.fin-theme-lecon');
+      return !!b && !b.parentElement.closest('button');
+    }), true, 'pas de bouton dans un bouton');
+
+    /* Ouverture dans #ent-lecon avec échiquier, puis retour par « ← Entraînement » */
+    await btnLecon.click();
+    await page.waitForFunction(() => !document.getElementById('ent-lecon').hidden);
+    const etatLecon = await page.evaluate(() => ({
+      accueilCache: document.getElementById('ent-accueil').hidden,
+      drillCache: document.getElementById('ent-drill').hidden,
+      finCache: document.getElementById('fin-seance').hidden,
+      eyebrow: document.querySelector('#ent-lecon .eyebrow') && document.querySelector('#ent-lecon .eyebrow').textContent,
+      echiquiers: document.querySelectorAll('#ent-lecon .lecon-plateau svg').length,
+    }));
+    assert.strictEqual(etatLecon.accueilCache, true);
+    assert.strictEqual(etatLecon.drillCache, true);
+    assert.strictEqual(etatLecon.finCache, true);
+    assert.strictEqual(etatLecon.eyebrow, 'Leçon · finales');
+    assert.ok(etatLecon.echiquiers >= 1, JSON.stringify(etatLecon));
+
+    await page.locator('#ent-lecon button', { hasText: '← Entraînement' }).first().click();
+    await page.waitForFunction(() => !document.getElementById('ent-accueil').hidden && document.getElementById('ent-lecon').hidden);
+
+    /* tousLesQuiz() couvre les trois familles */
+    const famillesQuiz = await page.evaluate(() => {
+      const qs = tousLesQuiz();
+      return {
+        ouverture: qs.some((q) => !q.lecon.type),
+        finale: qs.some((q) => q.lecon.type === 'finale'),
+        tactique: qs.some((q) => q.lecon.type === 'tactique'),
+        cles: qs.map((q) => q.cle),
+      };
+    });
+    assert.strictEqual(famillesQuiz.ouverture, true);
+    assert.strictEqual(famillesQuiz.finale, true);
+    assert.strictEqual(famillesQuiz.tactique, true);
+    assert.ok(famillesQuiz.cles.includes('mats-de-base:q-mat-d-1'));
+    assert.ok(famillesQuiz.cles.includes('tactiques:q-fourchette-1'));
+
+    /* Le quiz de la leçon de finale se joue jusqu'au bout et suiviQuiz le note */
+    const ligneQuizFin = page.locator('#quiz-ouv-liste .exo-item', { hasText: 'Les mats de base' });
+    assert.strictEqual(await ligneQuizFin.isVisible(), true);
+    await ligneQuizFin.locator('button', { hasText: /^Tout \(/ }).click();
+    await page.waitForFunction(
+      () => S.drill === 'quiz-ouv' && QO && QO.ctl && QO.ctl.enCours && !document.getElementById('ent-drill').hidden,
+      null, { timeout: 10000 },
+    );
+    assert.strictEqual(await page.textContent('#drill-titre'), 'Quiz de finale — Les mats de base');
+    await page.click('#plateau [data-sq="g1"]');
+    await page.click('#plateau [data-sq="g7"]');
+    await page.waitForFunction(() => !!suiviQuiz('mats-de-base:q-mat-d-1'), null, { timeout: 10000 });
+    const noteQuiz = await page.evaluate(() => suiviQuiz('mats-de-base:q-mat-d-1'));
+    assert.strictEqual(noteQuiz.ok, 1);
+    assert.strictEqual(noteQuiz.ko, 0);
+    assert.strictEqual(noteQuiz.rate, false);
+    await page.evaluate(() => { arreterDrill(); vueEntrainement(); });
+
+    /* Chantier 6 : ligne « fourchette », puis exo de gaffe fabriqué dont la solution est une fourchette */
+    const ligneFourchette = page.locator('#tactiques-liste [data-motif="fourchette"]');
+    assert.strictEqual(await ligneFourchette.isVisible(), true, 'chantier 6 montre la ligne fourchette');
+    try {
+      await page.evaluate(() => {
+        window.__sauveLecTest = { parties: S.d.parties, exos: S.d.exos };
+        const auj = aujourdhui();
+        const url = 'https://www.chess.com/game/live/test-fourchette';
+        S.d.parties = {
+          [url]: {
+            url, date: auj, fin: Math.floor(Date.now() / 1000),
+            couleur: 'w', score: 0, resultat: '0-1', adversaire: 'adv-fourchette',
+            elo: 450, eloAdv: 450, termination: 'test', base: 600,
+            sans: 'e4 e5', clks: [590, 590],
+            stat: { roque: null, menaces: 0, menacesOk: 0, gratuites: 0, gratuitesPrises: 0, tempsUtilise: 10, nbCoups: 1 },
+            moteur: {
+              cpl: 100, nbCoups: 1,
+              gaffes: [{
+                numero: 20, san: 'Ke2', fen: 'r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1',
+                perte: 500, evalAvant: 500, evalApres: 0,
+                meilleurUci: 'b5c7', punitionUci: 'a8d8',
+                url, couleur: 'w', date: auj,
+              }],
+            },
+          },
+        };
+        S.d.exos = {};
+        if (typeof _ecartsCache !== 'undefined') _ecartsCache = null;
+        vueEntrainement();
+      });
+      const btnParties = ligneFourchette.locator('button', { hasText: 'Dans tes parties (1)' });
+      assert.strictEqual(await btnParties.isVisible(), true, 'Dans tes parties (1) apparaît');
+      await btnParties.click();
+      await page.waitForFunction(
+        () => S.drill === 'exo' && D && D.exo && D.exo.solution === 'b5c7' && !document.getElementById('ent-drill').hidden,
+        null, { timeout: 10000 },
+      );
+      await page.evaluate(() => { arreterDrill(); vueEntrainement(); });
+    } finally {
+      await page.evaluate(() => {
+        arreterDrill();
+        if (window.__sauveLecTest) {
+          S.d.parties = window.__sauveLecTest.parties;
+          S.d.exos = window.__sauveLecTest.exos;
+          delete window.__sauveLecTest;
+          if (typeof _ecartsCache !== 'undefined') _ecartsCache = null;
+          sauver();
+        }
+      });
+    }
+
+    /* Les leçons d'ouverture s'affichent comme avant dans Ouvertures */
+    await page.click('nav button[data-onglet="ouvertures"]');
+    await page.waitForFunction(() => !document.getElementById('ouv-accueil').hidden);
+    const ouv = await page.evaluate(() => ({
+      cartes: document.querySelectorAll('#liste-lecons .lecon-carte').length,
+      attendu: lecons().length,
+      titres: [...document.querySelectorAll('#liste-lecons .lecon-carte h3')].map((h) => h.textContent),
+    }));
+    assert.strictEqual(ouv.cartes, ouv.attendu);
+    assert.ok(ouv.cartes > 0);
+    assert.ok(!ouv.titres.includes('Les mats de base') && !ouv.titres.includes('Les tactiques'));
+    await page.locator('#liste-lecons .lecon-carte button', { hasText: 'Lire la leçon' }).first().click();
+    await page.waitForFunction(() => !document.getElementById('ouv-lecon').hidden && document.getElementById('ouv-accueil').hidden);
+    assert.match(await page.textContent('#ouv-lecon .eyebrow'), /^Leçon · (blancs|noirs)$/);
+    await page.locator('#ouv-lecon button', { hasText: '← Ouvertures' }).first().click();
+    await page.waitForFunction(() => !document.getElementById('ouv-accueil').hidden && document.getElementById('ouv-lecon').hidden);
+
+    await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 15000 });
+    assert.deepStrictEqual(suivi.erreurs, []);
+    assert.deepStrictEqual(suivi.csp, []);
+  });
+
   assert.deepStrictEqual(suivi.erreurs, [], 'aucune erreur JavaScript');
 });

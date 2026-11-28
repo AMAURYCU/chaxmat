@@ -1036,9 +1036,11 @@ function onglet(nom) {
     if (jours.length) vueJour(S.dernierJour || jours[jours.length - 1]);
   }
   if (nom === 'ouvertures') vueOuvertures();
-  /* Un entraînement en cours reprend où il en était : aller voir une leçon
-     ou l'éditeur pendant une révision ne doit pas la faire perdre. */
-  if (nom === 'entrainement' && !(S.drill && !$('#ent-drill').hidden) && !($('#fin-seance') && !$('#fin-seance').hidden)) vueEntrainement();
+  /* Un entraînement en cours (ou une leçon ouverte) reprend où il en était :
+     aller voir un autre onglet ne doit pas le faire perdre. */
+  if (nom === 'entrainement' && !(S.drill && !$('#ent-drill').hidden)
+    && !($('#fin-seance') && !$('#fin-seance').hidden)
+    && !($('#ent-lecon') && !$('#ent-lecon').hidden)) vueEntrainement();
   if (nom === 'editeur') vueEditeur();
   if (nom === 'jouer' && typeof vueJouer === 'function') vueJouer();
   /* chaque onglet s'ouvre en haut de page, pas au défilement du précédent */
@@ -2048,6 +2050,35 @@ function exosDe(type) {
     || (b.perte || 0) - (a.perte || 0));
 }
 
+/* Motifs tactiques du bon coup d'une gaffe (Bot.motifsDuCoup + catégories de
+   mat raté), mis en cache par id d'exo en mémoire : il peut y en avoir 800. */
+const _motifsExoCache = new Map();
+function motifsDeExo(ex) {
+  if (!ex || !ex.fen || !ex.solution) return [];
+  const cle = ex.fen + '|' + ex.solution + '|' + (ex.categorie || '') + '|' + (ex.evalAvant || '');
+  const id = ex.id || cle;
+  const c = _motifsExoCache.get(id);
+  if (c && c.cle === cle) return c.motifs;
+  let motifs = [];
+  if (typeof Bot !== 'undefined' && typeof Bot.motifsDuCoup === 'function') {
+    try {
+      const r = Bot.motifsDuCoup(ex.fen, ex.solution);
+      if (r && Array.isArray(r.motifs)) motifs = r.motifs.slice();
+    } catch (e) { /* position ou coup illisible */ }
+  }
+  const cat = ex.categorie || null;
+  if ((cat === 'mat1_rate' || cat === 'mat_rate' || cat === 'mat_long_rate' || matManque(ex)) && !motifs.includes('mat')) {
+    motifs.push('mat');
+  }
+  _motifsExoCache.set(id, { cle, motifs });
+  return motifs;
+}
+function exosDuMotif(motif, base) {
+  if (!motif) return [];
+  const liste = base || exosDe('gaffe');
+  return liste.filter(ex => motifsDeExo(ex).includes(motif));
+}
+
 /* ---------- ma séance du jour ----------
    Jusqu'à 15 exercices fixés pour la journée : d'abord les erreurs d'ouverture
    (5 au plus), puis les gaffes les plus utiles, sans répéter une position.
@@ -2790,6 +2821,7 @@ function majBlocSeance() {
 let D = null;   // session de drill en cours
 function vueEntrainement(note) {
   $('#ent-accueil').hidden = false; $('#ent-drill').hidden = true;
+  if ($('#ent-lecon')) $('#ent-lecon').hidden = true;
   const vieille = $('#ent-note'); if (vieille) vieille.remove();
   if (note) $('#ent-accueil').prepend(el('div', { class: 'msg ok', id: 'ent-note', html: note }));
   majBlocsExos();
@@ -2798,6 +2830,52 @@ function vueEntrainement(note) {
   majBlocSeance();
   if ($('#fin-seance')) $('#fin-seance').hidden = true;
   if (typeof rendreFinales === 'function') rendreFinales();
+  rendreTactiques();
+}
+
+function quizDeSection(l, s) {
+  const vus = new Set(), out = [];
+  const parId = new Map((l.quiz || []).map(q => [q.id, q]));
+  for (const b of (s.blocs || [])) {
+    for (const id of (b.quiz || [])) {
+      if (vus.has(id)) continue;
+      vus.add(id);
+      const q = parId.get(id);
+      if (q) out.push(Object.assign({ cle: l.id + ':' + q.id, lecon: l }, q));
+    }
+  }
+  return out;
+}
+
+/* ---------- bloc 6 : les motifs tactiques (leçons, quiz, tes parties, bot) ---------- */
+function rendreTactiques() {
+  const bloc = $('#bloc-tactiques'), z = $('#tactiques-liste');
+  if (!bloc || !z) return;
+  z.innerHTML = '';
+  const lecs = typeof leconsTactiques === 'function' ? leconsTactiques() : [];
+  const lignes = [];
+  for (const l of lecs) {
+    for (const s of (l.sections || [])) if (s.motif) lignes.push({ l, s });
+  }
+  bloc.hidden = !lignes.length;
+  if (!lignes.length) return;
+  const gaffes = exosDe('gaffe');
+  const botMotifs = new Set(typeof Bot !== 'undefined' && Array.isArray(Bot.THEMES) ? Bot.THEMES.map(t => t.id) : []);
+  for (const { l, s } of lignes) {
+    const qs = quizDeSection(l, s);
+    const exos = exosDuMotif(s.motif, gaffes);
+    const peutJouer = botMotifs.has(s.motif) && typeof jouerMotif === 'function';
+    z.append(el('div', { class: 'exo-item rep-ent', 'data-motif': s.motif },
+      el('strong', {}, s.titre),
+      el('span', { class: 'rep-ent-btns' },
+        el('button', { class: 'b g', onclick: () => ouvrirLecon(l.id, s.id || s.motif) }, tx('Lire')),
+        qs.length ? el('button', { class: 'b g', onclick: () => demarrerQuizOuv(qs, s.titre) }, tx('Quiz ({0})', [qs.length])) : null,
+        exos.length ? el('button', { class: 'b g', onclick: () => demarrerExos('gaffe', null, { liste: exosDuMotif(s.motif), titre: s.titre }) },
+          tx('Dans tes parties ({0})', [exos.length])) : null,
+        peutJouer ? el('button', { class: 'b g', onclick: () => jouerMotif(s.motif) }, tx('Jouer ce motif')) : null)));
+  }
+  const c = $('#cpt-tactiques');
+  if (c) c.textContent = String(lignes.length);
 }
 
 /* ---------- profondeur de révision ----------
@@ -2955,6 +3033,8 @@ function arreterDrill() {
 
 function boiteDrill(titre, sous) {
   $('#ent-accueil').hidden = true; $('#ent-drill').hidden = false;
+  if ($('#ent-lecon')) $('#ent-lecon').hidden = true;
+  if ($('#fin-seance')) $('#fin-seance').hidden = true;
   $('#drill-titre').textContent = titre; $('#drill-sous').textContent = sous || '';
   $('#drill-msg').innerHTML = ''; $('#drill-idee').innerHTML = ''; $('#drill-fil').innerHTML = '';
   if (!D || !D.plateau) { D = D || {}; D.plateau = new Plateau($('#plateau')); }
