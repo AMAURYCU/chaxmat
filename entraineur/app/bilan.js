@@ -102,6 +102,7 @@ function reconstruire() {
   B.M = Expl.modele({
     sans: p.sans, evals: B.evals, bests: B.bests, couleur: p.couleur || 'w',
     clks: p.clks || null, base: p.base || 600, seuls: (p.moteur && p.moteur.seuls) || null,
+    alt: (p.moteur && p.moteur.alt) || null,
     lignes: (p.moteur && p.moteur.lignes) || null,
   });
   listeCoups();
@@ -901,10 +902,32 @@ function blocBonCoup(i) {
   let titre = null, html = null;
   if (n.cls === 'brill' && n.sacrifice) {
     const s = n.sacrifice;
+    const qui = Expl.maj(Expl.pc(s.t, s.sq, k.c, L));
+    const sac = Expl.terme('sacrifice');
     titre = T(tx('Coup brillant !'), tx('Son coup brillant'));
-    html = Expl.G(s.t, '{0} est offert : l’adversaire peut le prendre, ', '{0} est offerte : l’adversaire peut la prendre, ',
-      [Expl.maj(Expl.pc(s.t, s.sq, k.c, L))])
-      + tx('et c’est pourtant le meilleur coup. C’est un {0} : la suite rapporte plus que la pièce donnée.', [Expl.terme('sacrifice')]);
+    if (s.promo) {
+      html = T(
+        Expl.G(s.t, '{0} est offert : si l’adversaire le prend, ton pion le reprend et devient une dame.',
+          '{0} est offerte : si l’adversaire la prend, ton pion la reprend et devient une dame.', [qui]),
+        Expl.G(s.t, '{0} est offert : si tu le prends, son pion le reprend et devient une dame.',
+          '{0} est offerte : si tu la prends, son pion la reprend et devient une dame.', [qui])
+      ) + ' ' + (s.refuse
+        ? T(
+          Expl.G(s.t, 'Et ne pas le prendre ne vaut pas mieux pour lui.',
+            'Et ne pas la prendre ne vaut pas mieux pour lui.'),
+          Expl.G(s.t, 'Et ne pas le prendre ne valait pas mieux pour toi.',
+            'Et ne pas la prendre ne valait pas mieux pour toi.'))
+        : tx('C’est un {0} : la suite rapporte plus que la pièce donnée.', [sac]));
+    } else if (s.refuse) {
+      html = T(
+        Expl.G(s.t, '{0} est offert : l’adversaire peut le prendre, mais ce serait pire pour lui. C’est un {1} qui marche, même refusé.',
+          '{0} est offerte : l’adversaire peut la prendre, mais ce serait pire pour lui. C’est un {1} qui marche, même refusé.', [qui, sac]),
+        Expl.G(s.t, '{0} est offert : tu peux le prendre, mais ce serait pire pour toi. C’est un {1} qui marche, même refusé.',
+          '{0} est offerte : tu peux la prendre, mais ce serait pire pour toi. C’est un {1} qui marche, même refusé.', [qui, sac]));
+    } else {
+      html = Expl.G(s.t, '{0} est offert : l’adversaire peut le prendre, ', '{0} est offerte : l’adversaire peut la prendre, ', [qui])
+        + tx('et c’est pourtant le meilleur coup. C’est un {0} : la suite rapporte plus que la pièce donnée.', [sac]);
+    }
   } else if (n.cls === 'seul') {
     titre = T(tx('Très bon coup !'), tx('Son très bon coup'));
     html = tx('Le seul coup qui gardait la position : tous les autres perdaient au moins deux points. ') + T(tx('Tu l’as trouvé.'), tx('Il l’a trouvé.'));
@@ -1303,38 +1326,51 @@ async function calculerSuites() {
 
 /* ========================================================== « seuls coups »
    Un coup est le seul quand le deuxième choix du moteur est bien plus
-   mauvais. Il faut deux lignes par position (MultiPV) : on les calcule une
-   fois, en fond, une position à la fois pour ne pas bloquer le moteur, et on
-   garde le résultat dans la partie. */
+   mauvais (et ne gagnait pas déjà à coup sûr). On calcule en même temps le
+   meilleur autre coup (alt) pour les candidats brillants : deux lignes par
+   position (MultiPV), une fois, en fond, puis gardées dans la partie. */
 async function chercherSeulsCoups() {
   const p = B.p, jeton = B.jeton;
-  if (!p.moteur || !B.evals || p.moteur.seulsV === 1 || DEGRADE) return;
+  if (!p.moteur || !B.evals || p.moteur.seulsV === 2 || DEGRADE) return;
   const M = B.M;
-  const cands = M.notes.filter(n => {
-    if (!n.mien || n.perte === null || n.perte > 30 || n.cls === 'brill') return false;
+  const candsSeul = new Set(M.notes.filter(n => {
+    if (!n.mien || n.perte === null || n.perte > 30) return false;
     const k = M.coups[n.i];
     if (n.meilleur !== k.uci || k.legaux < 2 || k.san.includes('#')) return false;
-    if (n.evalAvant < -300 || n.evalAvant > 500) return false;
+    if (n.evalAvant < -300) return false;
     const prec = n.i ? M.coups[n.i - 1].m : null;
     if (prec && prec.captured && prec.to === k.m.to) return false;     // une reprise évidente
     const f = M.fait(n.i);
     if (f && f.capture && f.capture.rendu === 0) return false;          // une pièce gratuite : « bien vu », pas « seul coup »
     return true;
+  }).map(n => n.i));
+  const candsBrill = Expl.candidatsBrillants({
+    sans: p.sans, couleur: p.couleur, moteur: { evals: B.evals, bests: B.bests },
   });
+  const indices = [...new Set([...candsSeul, ...candsBrill])].sort((a, b) => a - b);
   const seuls = {};
-  try {
-    await obtenirMoteur();
-    for (const n of cands) {
-      if (jeton !== B.jeton) return;
-      const l = await S.moteur.multi(M.coups[n.i].fen, 150000, 2);
-      if (jeton !== B.jeton) return;
-      if (l.length < 2) continue;
-      const cl = (x) => Math.max(-1500, Math.min(1500, x));
-      if (cl(l[0].cp) - cl(l[1].cp) >= 200 && l[0].uci === M.coups[n.i].uci) seuls[n.i] = 1;
-    }
-  } catch (e) { return; }
+  const alt = Object.assign({}, p.moteur.alt);
+  const aCalc = indices.filter(i => candsSeul.has(i) || !Number.isFinite(alt[i]));
+  if (aCalc.length) {
+    try {
+      await obtenirMoteur();
+      for (const i of aCalc) {
+        if (jeton !== B.jeton) return;
+        const k = M.coups[i];
+        if (!k) continue;
+        const l = await S.moteur.multi(k.fen, 150000, 2);
+        if (jeton !== B.jeton) return;
+        const autre = l.find(x => x.uci !== k.uci);
+        if (autre && Number.isFinite(autre.cp)) alt[i] = autre.cp;
+        if (candsSeul.has(i) && l.length >= 2 && Number.isFinite(alt[i]) && !Expl.dejaGagne(alt[i])) {
+          const cl = (x) => Math.max(-1500, Math.min(1500, x));
+          if (cl(l[0].cp) - cl(l[1].cp) >= 200 && l[0].uci === k.uci) seuls[i] = 1;
+        }
+      }
+    } catch (e) { return; }
+  }
   if (jeton !== B.jeton) return;
-  p.moteur.seuls = seuls; p.moteur.seulsV = 1;
+  p.moteur.seuls = seuls; p.moteur.alt = alt; p.moteur.seulsV = 2;
   sauver();
   reconstruire();
   dessinerBilan();
@@ -1343,7 +1379,8 @@ async function chercherSeulsCoups() {
 /* Perte moyenne et gaffes d'une partie, à partir de ses évaluations, comme
    l'import les calcule (analyseMoteur). */
 function statsMoteur(stock) {
-  const M2 = Expl.modele({ sans: stock.sans, evals: stock.moteur.evals, bests: stock.moteur.bests, couleur: stock.couleur });
+  const M2 = Expl.modele({ sans: stock.sans, evals: stock.moteur.evals, bests: stock.moteur.bests, couleur: stock.couleur,
+    alt: (stock.moteur && stock.moteur.alt) || null });
   const mes = M2.notes.filter(n => n.mien && n.perte !== null);
   stock.moteur.nbCoups = mes.length;
   stock.moteur.cpl = mes.length ? Math.round(mes.reduce((a, n) => a + n.perte, 0) / mes.length) : 0;
@@ -1419,7 +1456,7 @@ async function analyserPourBilan(auto) {
    la partie sur ce coup. Les coups brillants de chaque partie sont cherchés
    une fois, au premier dépliage, puis gardés avec la partie.
    ========================================================================== */
-const VERSION_BRILL = 1;
+const VERSION_BRILL = 2;
 const brillantsEnCache = (p) => {
   const m = p.moteur;
   return m && m.evals && m.brillV === VERSION_BRILL && m.brillN === m.evals.length ? m.brill : null;
@@ -1440,22 +1477,75 @@ function majResumeCollection() {
   if (d.open) rendreCollection();
 }
 
+let collEnCours = false;
 async function ouvrirCollection() {
+  if (collEnCours) return;
   const g = $('#coll-grille');
   const parties = partiesAnalysees();
   const manquantes = parties.filter(p => !brillantsEnCache(p));
   if (manquantes.length) {
+    collEnCours = true;
     const etat = el('p', { class: 'sous', style: 'margin:0' }, tx('Recherche des coups brillants… 0/{0} partie(s)', [manquantes.length]));
     g.innerHTML = ''; g.append(etat);
-    for (let k = 0; k < manquantes.length; k++) {
-      const p = manquantes[k];
-      let l = [];
-      try { l = Expl.brillantsDe(p); } catch (e) { console.warn('coups brillants', p.url, e); }
-      p.moteur.brill = l; p.moteur.brillV = VERSION_BRILL; p.moteur.brillN = p.moteur.evals.length;
-      etat.textContent = tx('Recherche des coups brillants… {0}/{1} partie(s)', [k + 1, manquantes.length]);
-      if (k % 3 === 2) await new Promise(r => setTimeout(r, 0));     // la page reste réactive
+    let moteurOk = DEGRADE ? false : null;
+    let modifie = false;
+    try {
+      for (let k = 0; k < manquantes.length; k++) {
+        const p = manquantes[k];
+        let cands = null;
+        try { cands = Expl.candidatsBrillants(p); } catch (e) { console.warn('coups brillants', p.url, e); }
+        if (cands !== null) {
+          const alt0 = p.moteur.alt || {};
+          const aCalc = cands.filter(i => !Number.isFinite(alt0[i]));
+          let ok = true;
+          if (aCalc.length) {
+            if (moteurOk === null) {
+              try { await obtenirMoteur(); moteurOk = true; } catch (e) { moteurOk = false; }
+            }
+            if (!moteurOk) {
+              ok = false;
+            } else {
+              const sans = String(p.sans || '').split(' ').filter(Boolean);
+              const b = new Chess();
+              const pos = {};
+              const besoin = new Set(aCalc);
+              for (let i = 0; i < sans.length && besoin.size; i++) {
+                const fen = b.fen();
+                let m = null;
+                try { m = b.move(sans[i]); } catch (e) { m = null; }
+                if (!m) break;
+                if (besoin.has(i)) { pos[i] = { fen, uci: Expl.uciDe(m) }; besoin.delete(i); }
+              }
+              try {
+                for (const i of aCalc) {
+                  if (!pos[i]) continue;
+                  const lignes = await S.moteur.multi(pos[i].fen, 150000, 2);
+                  const autre = lignes.find(x => x.uci !== pos[i].uci);
+                  if (autre && Number.isFinite(autre.cp)) {
+                    p.moteur.alt = p.moteur.alt || {};
+                    p.moteur.alt[i] = autre.cp;
+                  }
+                }
+              } catch (e) {
+                moteurOk = false;
+                ok = false;
+              }
+            }
+          }
+          if (ok) {
+            p.moteur.brill = Expl.brillantsDe(p);
+            p.moteur.brillV = VERSION_BRILL;
+            p.moteur.brillN = p.moteur.evals.length;
+            modifie = true;
+          }
+        }
+        etat.textContent = tx('Recherche des coups brillants… {0}/{1} partie(s)', [k + 1, manquantes.length]);
+        if (k % 3 === 2) await new Promise(r => setTimeout(r, 0));     // la page reste réactive
+      }
+      if (modifie) sauver();
+    } finally {
+      collEnCours = false;
     }
-    sauver();
   }
   majResumeCollection();
   rendreCollection();
@@ -1480,7 +1570,7 @@ function rendreCollection() {
   const sansEval = Object.values(S.d.parties).length - partiesAnalysees().length;
   if (!items.length) {
     g.append(el('p', { class: 'vide coll-vide' },
-      tx('Aucun coup brillant pour l’instant. Un coup brillant, c’est un sacrifice qui marche : tu laisses une pièce que l’adversaire a intérêt à prendre, et la position reste bonne. Le premier viendra se ranger ici.')));
+      tx('Aucun coup brillant pour l’instant. Un coup brillant, c’est un sacrifice qui marche : tu offres une pièce, et la position reste bonne, qu’il la prenne ou non. Le premier viendra se ranger ici.')));
   } else {
     const grille = el('div', { class: 'coll-items' });
     for (const it of items) grille.append(carteBrillant(it));
@@ -1506,9 +1596,8 @@ function carteBrillant({ p, i, fen, m }) {
   const coup = `${num}${m.color === 'w' ? '.' : '…'}${fr(m.san)}`;
   const sac = (() => {
     try {
-      const f = Expl.analyserCoup(fen, m.from + m.to + (m.promotion || ''));
-      const x = f.laisse.filter(z => z.t !== 'p').sort((a, b) => b.gain - a.gain)[0];
-      return x ? `${Expl.nom(x.t)} ${x.sq}` : null;
+      const s = Expl.sacrifice(fen, Expl.uciDe(m), 0, 0, 0, 2, p.moteur && p.moteur.bests && p.moteur.bests[i + 1]);
+      return s ? `${Expl.nom(s.t)} ${s.sq}` : null;
     } catch (e) { return null; }
   })();
   return el('button', { class: 'coll-carte', title: tx('Ouvrir le bilan de la partie sur ce coup'),

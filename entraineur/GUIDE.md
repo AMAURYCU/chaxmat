@@ -480,11 +480,15 @@ plans à long terme.
   sur chaque case. Une « pièce » vaut au moins 250 centipions.
 - **Menace gérée** : après ton coup, plus rien de gagnable ne reste en prise, ou tu as
   repris au moins l'équivalent.
-- **Coup brillant** : le meilleur coup ou presque, qui laisse à l'adversaire au moins
-  2 points de matériel à prendre, alors que le prendre est justement sa meilleure
-  réponse. La position doit rester bonne.
+- **Coup brillant** : le meilleur coup ou presque, qui offre au moins 2 points de
+  matériel (y compris une pièce qu'on ne reprend qu'en promouvant), accepté ou refusé
+  sauf pièce protégée par une contre-menace évidente. La position reste bonne, aucun
+  autre coup ne gagnait déjà à coup sûr (plus de 97 % selon la formule de Lichess) ni
+  ne valait mieux d'un point, et une promotion ne compte jamais (la dame qu'on
+  laisse prendre ne coûtait qu'un pion).
 - **Très bon coup** : le premier choix du moteur, quand le deuxième était au moins
-  2 points moins bon.
+  2 points moins bon et ne gagnait pas déjà à coup sûr (plus de 97 % selon la formule
+  de Lichess).
 - **Mat long manqué** : un mat forcé trop long pour le niveau choisi n'est pas compté
   comme une gaffe. Il apparaît en gris.
 - **Précision** : formule de Lichess, à partir des évaluations coup par coup.

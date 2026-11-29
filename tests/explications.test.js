@@ -373,3 +373,64 @@ test('le banc d’essai mesure des parties au hasard sans planter', () => {
   assert.strictEqual(R.conseils.repetitions, 0);
   assert.strictEqual(R.imprecisions.avecTexte, 0);
 });
+
+test('coups brillants', () => {
+  /* a) vraie partie : 39…Tf1! (reprise par promotion), refusé puis accepté */
+  const fenA = '5rk1/1p4r1/8/2p5/7P/4K3/P1P3p1/6R1 b - - 3 39';
+  const sRef = Expl.sacrifice(fenA, 'f8f1', 721, 3702, 0, 27, 'g1g2');
+  assert.ok(sRef);
+  assert.strictEqual(sRef.t, 'r');
+  assert.strictEqual(sRef.sq, 'f1');
+  assert.strictEqual(sRef.promo, true);
+  assert.strictEqual(sRef.refuse, true);
+  const sAcc = Expl.sacrifice(fenA, 'f8f1', 721, 3702, 0, 27, 'g1f1');
+  assert.ok(sAcc);
+  assert.strictEqual(sAcc.t, 'r');
+  assert.strictEqual(sAcc.sq, 'f1');
+  assert.strictEqual(sAcc.promo, true);
+  assert.strictEqual(sAcc.refuse, false);
+
+  /* b) dejaGagne (seuil Lichess > 97 % et mats) */
+  assert.strictEqual(Expl.dejaGagne(796), false);
+  assert.strictEqual(Expl.dejaGagne(1200), true);
+  assert.strictEqual(Expl.dejaGagne(9990), true);
+  assert.strictEqual(Expl.dejaGagne(-9990), false);
+
+  /* c) sacrifice accepté classique : 8.Bxh7+ Kxh7 */
+  const fenC = 'r1bq1rk1/pppn1ppp/4p3/3pP3/3P4/3B1N2/PPP2PPP/R1BQK2R w KQ - 1 8';
+  const bC = new Chess(fenC);
+  const legauxC = bC.moves().length;
+  assert.ok(bC.move({ from: 'd3', to: 'h7' }), 'Bxh7+ légal');
+  assert.ok(bC.move({ from: 'g8', to: 'h7' }), 'Kxh7 légal');
+  const sC = Expl.sacrifice(fenC, 'd3h7', 250, 250, 0, legauxC, 'g8h7');
+  assert.ok(sC);
+  assert.strictEqual(sC.t, 'b');
+  assert.strictEqual(sC.sq, 'h7');
+  assert.strictEqual(sC.promo, false);
+  assert.strictEqual(sC.refuse, false);
+
+  /* d) pièce protégée par une contre-menace évidente (Be5 attaque Qd8 par découverte) */
+  const fenD = '3q2k1/8/5p2/8/3B4/8/8/3RK3 w - - 0 1';
+  const bD = new Chess(fenD);
+  const legauxD = bD.moves().length;
+  assert.ok(bD.move({ from: 'd4', to: 'e5' }), 'Be5 légal');
+  assert.ok(bD.move({ from: 'd8', to: 'e7' }), 'Qe7 légal');
+  assert.strictEqual(Expl.sacrifice(fenD, 'd4e5', 200, 200, 0, legauxD, 'd8e7'), null);
+
+  /* e) modele : brillant avec alt raisonnable, pas avec alt déjà gagné ni sans alt */
+  const sans = ['e4', 'e5', 'Bc4', 'Nc6', 'Bxf7+', 'Kxf7'];
+  const evals = [20, 20, 20, 20, 400, 400, 400];
+  const bests = ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'c4f7', 'e8f7'];
+  const mOk = Expl.modele({ sans, evals, bests, couleur: 'w', alt: { 4: 300 } });
+  assert.strictEqual(mOk.coups.length, 6);
+  assert.strictEqual(mOk.notes[4].cls, 'brill');
+  assert.ok(mOk.notes[4].sacrifice);
+  const mTrop = Expl.modele({ sans, evals, bests, couleur: 'w', alt: { 4: 1500 } });
+  assert.notStrictEqual(mTrop.notes[4].cls, 'brill');
+  const mSans = Expl.modele({ sans, evals, bests, couleur: 'w' });
+  assert.notStrictEqual(mSans.notes[4].cls, 'brill');
+  assert.deepStrictEqual(Expl.candidatsBrillants({ sans, couleur: 'w', moteur: { evals, bests } }), [4]);
+  assert.deepStrictEqual(Expl.brillantsDe({ sans, couleur: 'w', moteur: { evals, bests, alt: { 4: 300 } } }), [4]);
+  assert.deepStrictEqual(Expl.brillantsDe({ sans, couleur: 'w', moteur: { evals, bests, alt: { 4: 1500 } } }), []);
+  assert.deepStrictEqual(Expl.brillantsDe({ sans, couleur: 'w', moteur: { evals, bests } }), []);
+});

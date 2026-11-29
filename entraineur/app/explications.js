@@ -144,16 +144,20 @@ const Expl = (() => {
   /* ----------------------------------------------------------- SEE
      Ce que `cote` gagne à attaquer la case `sq`, échanges compris, en
      prenant toujours avec la pièce la moins chère. On peut toujours
-     s'arrêter : le résultat n'est jamais négatif. */
-  function see(fen, sq, cote) {
+     s'arrêter : le résultat n'est jamais négatif. Si `sansPromo` est vrai,
+     le camp qui défend ne peut pas reprendre avec un pion qui arrive sur
+     la 1re ou la 8e rangée (reprise par promotion). */
+  function see(fen, sq, cote, sansPromo = false) {
     const b = plateau(fen); if (!b) return 0;
     const cible = b.get(sq); if (!cible) return 0;
+    const bloquerPromo = !!(sansPromo && (sq[1] === '1' || sq[1] === '8'));
     let tour = cote, val = V(cible.type);
     const gains = [];
     for (let k = 0; k < 32; k++) {
       const att = b.attackers(sq, tour)
         .filter(s => !clouee(b, s, sq))
         .map(s => ({ s, t: b.get(s).type }))
+        .filter(x => !(bloquerPromo && tour !== cote && x.t === 'p'))
         .sort((x, y) => V(x.t) - V(y.t));
       if (!att.length) break;
       const a = att[0];
@@ -1324,27 +1328,75 @@ const Expl = (() => {
   }
 
   /* --------------------------------------------------- coups brillants
-     Un sacrifice qui marche : le coup est (presque) le meilleur, il laisse
-     une pièce que l'adversaire peut prendre avec profit — ou il prend en
-     rendant plus qu'il ne gagne — et la position reste bonne. Comme sur
-     chess.com, on ne compte pas une position déjà écrasante. */
+     Un sacrifice qui marche : le coup est (presque) le meilleur, il offre
+     au moins 2 points de matériel (y compris une pièce qui n'est défendue
+     que par une reprise avec promotion) et la position reste bonne. Accepté
+     si la meilleure réponse prend la pièce ; refusé sinon, pourvu qu'au
+     moins une prise légale ne soit pas punie tout de suite par un mat en un
+     ou une prise équivalente (hors promotion). Comme Chesskit, on ne compte
+     pas un coup quand un autre coup gagnait déjà à coup sûr (dejaGagne), ni
+     quand un autre coup valait mieux d'un point (altOk : les évals viennent
+     de deux recherches, un écart plus petit n'est que du bruit). Comme
+     WintrChess, une promotion n'est jamais brillante (la dame qu'on laisse
+     prendre ne coûtait qu'un pion). */
+  function dejaGagne(cp) {
+    if (cp >= 9000) return true;
+    if (cp <= -9000) return false;
+    const c = Math.max(-1000, Math.min(1000, cp));
+    return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * c)) - 1) > 97;
+  }
+  /* `alt` : l'éval du meilleur autre coup ; `apres` : celle du coup joué,
+     toutes deux du point de vue de celui qui joue. */
+  const altOk = (alt, apres) => Number.isFinite(alt) && !dejaGagne(alt) && alt <= apres + 100;
+
   function sacrifice(fen, uci, evalAvant, evalApres, perte, nbLegaux, reponse) {
     if (perte > 20 || nbLegaux < 2) return null;
-    if (evalApres < -50 || evalAvant > 500 || evalApres >= 9000) return null;
+    if (evalApres < -50) return null;
     const b0 = plateau(fen);
     if (!b0 || b0.isCheck()) return null;                 // parer un échec n'est pas un sacrifice
     const f = analyserCoup(fen, uci);
-    if (!f || f.mat || (f.capture && f.capture.reprise)) return null;
+    if (!f || f.mat || f.promo || (f.capture && f.capture.reprise)) return null;
     /* ce que l'adversaire peut gagner, moins ce que le coup a pris */
     const pris = f.capture ? V(f.capture.t) : 0;
-    const offertes = f.laisse.filter(x => x.t !== 'p');
+    const adv = autre(f.c);
+    const b2 = plateau(f.fen2);
+    const legauxAdv = b2 ? b2.moves({ verbose: true }) : [];
+    const offertes = f.laisse.filter(x => x.t !== 'p').map(x => Object.assign({}, x));
+    if (f.piece !== 'p' && f.piece !== 'k' && (f.vers[1] === '1' || f.vers[1] === '8')
+        && legauxAdv.some(m => m.to === f.vers && m.captured)) {
+      const gNormal = see(f.fen2, f.vers, adv);
+      const gPromo = see(f.fen2, f.vers, adv, true);
+      if (gPromo > gNormal) {
+        const item = { sq: f.vers, t: f.piece, gain: gPromo, promo: true };
+        const idx = offertes.findIndex(z => z.sq === f.vers);
+        if (idx >= 0) offertes[idx] = item;
+        else offertes.push(item);
+      }
+    }
     if (!offertes.length) return null;
     const x = offertes.sort((a, b) => b.gain - a.gain)[0];
     if (x.gain - pris < 200) return null;
-    /* Un vrai sacrifice : la meilleure défense est de prendre. Si le moteur
-       ne prend pas, la pièce était seulement « empoisonnée ». */
-    if (!reponse || reponse.slice(2, 4) !== x.sq) return null;
-    return { t: x.t, sq: x.sq, gain: x.gain - pris, f };
+    const accepte = !!(reponse && reponse.slice(2, 4) === x.sq);
+    if (!accepte) {
+      const prises = legauxAdv.filter(m => m.to === x.sq && m.captured);
+      if (!prises.length) return null;
+      const seuil = V(x.t) - 100;
+      const punie = (pr) => {
+        const b3 = plateau(f.fen2);
+        if (!b3 || !b3.move(pr)) return false;
+        for (const m of b3.moves({ verbose: true })) {
+          if (m.san.includes('#')) return true;
+          if (!m.captured || m.promotion || V(m.captured) < seuil) continue;
+          b3.move(m);
+          const net = V(m.captured) - see(b3.fen(), m.to, adv);
+          b3.undo();
+          if (net >= seuil) return true;
+        }
+        return false;
+      };
+      if (prises.every(punie)) return null;
+    }
+    return { t: x.t, sq: x.sq, gain: x.gain - pris, f, promo: !!x.promo, refuse: !accepte };
   }
 
   /* --------------------------------------------------- bons réflexes */
@@ -1369,7 +1421,7 @@ const Expl = (() => {
   /* ======================================================== le modèle
      Tout ce que le bilan affiche, calculé une fois pour la partie.
      p : { sans: [san…], evals: [cp pdv blancs, n+1], bests: [uci, n],
-           couleur, clks, base, seuls: {i: 1} }
+           couleur, clks, base, seuls: {i: 1}, alt: {i: cp} }
      Les diagnostics, plus coûteux, se calculent à la demande (diag(i)). */
   /* Les notations, avec les noms et symboles de chess.com en français.
      `sym` : le symbole affiché dans la liste et sur l'échiquier ; `coul` : la
@@ -1438,12 +1490,14 @@ const Expl = (() => {
       if (n.perte === null) continue;
       const k = coups[n.i];
       const sac = sacrifice(k.fen, k.uci, n.evalAvant, n.evalApres, n.perte, k.legaux, bests && bests[n.i + 1]);
-      if (sac) { n.cls = 'brill'; n.sacrifice = sac; }
+      const alt = p.alt && p.alt[n.i];
+      const brill = !!(sac && altOk(alt, n.evalApres));
+      if (brill) { n.cls = 'brill'; n.sacrifice = sac; }
       const prec = n.i ? coups[n.i - 1].m : null;
       const pp = n.i ? notes[n.i - 1].perte : null;
       const r = reflexe(k.fen, k.uci, n.perte, prec, pp);
       if (r) n.reflexe = r.type;
-      if (!sac && p.seuls && p.seuls[n.i] && n.perte <= 30 && n.reflexe !== 'gratuit') n.cls = 'seul';
+      if (!brill && p.seuls && p.seuls[n.i] && n.perte <= 30 && n.reflexe !== 'gratuit') n.cls = 'seul';
     }
     /* Les suites calculées pour la partie (p.lignes = { v, l: { i: { a, b } } }),
        lues à chaque appel : le bilan les ajoute pendant qu'on regarde. */
@@ -1502,12 +1556,12 @@ const Expl = (() => {
     return { coups, notes, diag, explication, explique, suiteDe, oublier, fait, couleur: p.couleur, aEvals: !!(ev && ev.length > coups.length) };
   }
 
-  /* Les coups brillants d'une partie, pour toi seulement, sans calculer tout
-     le modèle : mêmes règles que modele() (perte, évaluations, sacrifice). */
-  function brillantsDe(p) {
+  /* Les candidats brillants d'une partie, pour toi seulement, sans le test de
+     l'autre coup (p.moteur.alt). brillantsDe() filtre ensuite par altOk. */
+  function candidatsBrillants(p) {
     const ev = p.moteur && p.moteur.evals, bests = p.moteur && p.moteur.bests;
     if (!ev) return [];
-    const sans = String(p.sans || '').split(' ').filter(Boolean);
+    const sans = Array.isArray(p.sans) ? p.sans : String(p.sans || '').split(' ').filter(Boolean);
     const b = new Chess(), out = [];
     for (let i = 0; i < sans.length && i + 1 < ev.length; i++) {
       const fen = b.fen(), c = b.turn();
@@ -1523,6 +1577,12 @@ const Expl = (() => {
       if (sac) out.push(i);
     }
     return out;
+  }
+  function brillantsDe(p) {
+    const alt = p.moteur && p.moteur.alt;
+    if (!alt) return [];
+    const sg = p.couleur === 'w' ? 1 : -1, ev = p.moteur.evals;
+    return candidatsBrillants(p).filter(i => altOk(alt[i], sg * ev[i + 1]));
   }
 
   /* ---------------------------------------------------- le résumé
@@ -1656,9 +1716,9 @@ const Expl = (() => {
   return {
     NOMS, nom, nomDe, PTS, V, autre, camp, plateau, jouer, uciDe, pc, terme, liste, mvTxt, sanDe, maj, accord, G, nb, npts,
     see, enPriseX, forces, analyserCoup, phraseCoup, evalMots, evalChiffre, materiel,
-    diagnostic, sacrifice, reflexe, dangers, PERD, PIECE, numero, pts,
+    diagnostic, dejaGagne, sacrifice, reflexe, dangers, PERD, PIECE, numero, pts,
     REGLE_SUITE, VERSION_SUITES, etendreSuite, lireSuite, menaceDeMat, defenseurDetourne,
-    modele, resume, brillantsDe, CLASSES, ORDRE_CLASSES, LECONS, LEXIQUE, lexique,
+    modele, resume, candidatsBrillants, brillantsDe, CLASSES, ORDRE_CLASSES, LECONS, LEXIQUE, lexique,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Expl;
