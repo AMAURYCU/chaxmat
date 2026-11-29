@@ -1,8 +1,9 @@
 /* Leçons de « Mats et finales », une par groupe de thèmes, une section par thème
-   (finales.js). Rédigées par Gemini, vérifiées par Claude : chaque FEN et chaque coup
-   rejoués avec python-chess, chaque résultat annoncé contrôlé aux tables Syzygy
-   (jusqu'à 4 pièces) et à Stockfish ; `acceptes` = les autres coups qui gardent le
-   même résultat, acceptés au quiz. Rendu : ouvertures.js (rendreLecon). */
+   (finales.js). Rédigées par Gemini (les finales avancées par Claude), vérifiées
+   par Claude : chaque FEN et chaque coup rejoués avec python-chess, chaque
+   résultat annoncé contrôlé aux tables Syzygy (jusqu'à 4 pièces) et à Stockfish ;
+   `acceptes` = les autres coups qui gardent le même résultat, acceptés au quiz.
+   Rendu : ouvertures.js (rendreLecon). */
 window.LECONS_FINALES = [
  {
   "id": "mats-de-base",
@@ -3369,6 +3370,759 @@ window.LECONS_FINALES = [
     "verif": {
      "resultat": "nulle",
      "camp": "b"
+    }
+   }
+  ]
+ },
+ {
+  "id": "finales-avancees",
+  "type": "finale",
+  "titre": "Les finales avancées",
+  "sous": "Plus de matériel, mais les mêmes idées : pion passé, majorité, enfilade, échange au bon moment.",
+  "chapeau": "<p>Avec plus de pièces, les finales ont l'air compliquées. Pourtant les mêmes idées reviennent : créer un pion passé, échanger quand la finale de pions est gagnée, et guetter l'échec qui prend en enfilade le roi et une pièce.</p><p>Chaque section montre une position clé et une courte séquence, à rejouer ensuite avec le bouton <strong>Quiz</strong>.</p>",
+  "sections": [
+   {
+    "id": "deux-pions-contre-deux",
+    "titre": "Deux pions contre deux",
+    "theme": "x-pions-2c2",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Avec deux pions de chaque côté, tout se joue au temps près : qui crée le premier un pion passé, qui gagne l'opposition. Un pion passé éloigné (ici le pion g, seul à l'aile roi) attire le roi adverse loin de l'autre aile, où ton roi va manger."
+     },
+     {
+      "t": "seq",
+      "titre": "Le roi d’abord, le pion éloigné ensuite",
+      "fen": "8/p7/8/P1p1k3/8/4K1P1/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Kd3",
+       "Kd5",
+       "g4"
+      ],
+      "legendes": [
+       "<span class=\"mv\">Rd3</span> ! Le seul coup qui gagne : ton roi se tourne vers le pion c5 et la case c4. Pousser <span class=\"mv\">g4</span> tout de suite, ou <span class=\"mv\">Rd2</span>, ne fait que nulle.",
+       "Le roi noir garde c4 et reste au centre.",
+       "Maintenant <span class=\"mv\">g4</span> : le pion g file vers la promotion. Le roi noir doit choisir entre lui et le pion c5, et il ne peut pas tenir les deux."
+      ],
+      "fin": "Le roi noir ne peut pas tenir à la fois le pion g et le pion c5 : l'un des deux tombe, et les blancs gagnent.",
+      "quiz": [
+       "q-deux-pions-contre-deux"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Compte les temps avant de pousser. Le pion passé éloigné sert d'appât : pendant que le roi adverse le poursuit, ton roi gagne les pions de l'autre aile."
+     }
+    ]
+   },
+   {
+    "id": "trois-pions-contre-deux",
+    "titre": "Trois pions contre deux",
+    "theme": "x-pions-3c2",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Un pion de plus, c'est souvent une majorité : plus de pions que l'adversaire sur une aile. Une majorité sans pion adverse en face crée un pion passé ; pour l'obtenir, n'hésite pas à échanger."
+     },
+     {
+      "t": "seq",
+      "titre": "Échanger pour libérer la majorité",
+      "fen": "8/7p/6k1/4Kp2/6P1/1P6/2P5/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "gxf5+",
+       "Kf7",
+       "b4"
+      ],
+      "legendes": [
+       "<span class=\"mv\">gxf5+</span> ! Tu prends avec échec : il ne reste aux noirs qu'un pion, et tes pions b et c n'ont personne en face. Aucun autre coup ne gagne aussi nettement.",
+       "Le roi noir recule.",
+       "<span class=\"mv\">b4</span> : la majorité avance. Deux pions passés à l'aile dame, le roi noir ne peut pas les arrêter tout en surveillant ton pion f5."
+      ],
+      "fin": "Tes pions b et c avancent ensemble, en se protégeant l'un l'autre.",
+      "quiz": [
+       "q-trois-pions-contre-deux"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avance d'abord le pion qui n'a pas de vis-à-vis : c'est lui qui deviendra passé. Les échanges rapprochent la victoire quand tu as la majorité."
+     }
+    ]
+   },
+   {
+    "id": "tour-et-deux-pions-contre-tour",
+    "titre": "Tour et deux pions contre tour",
+    "theme": "x-tour-2p",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Deux pions de plus gagnent presque toujours, et la façon la plus simple est souvent d'échanger les tours : la finale de pions qui reste se gagne toute seule. Cherche les échecs qui alignent le roi adverse et sa tour."
+     },
+     {
+      "t": "seq",
+      "titre": "L’enfilade qui force l’échange",
+      "fen": "8/4kr2/8/7K/P7/1R3P2/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Rb7+",
+       "Kf8",
+       "Rxf7+"
+      ],
+      "legendes": [
+       "<span class=\"mv\">Tb7+</span> ! Échec sur la 7e rangée, et la tour noire f7 est juste derrière le roi : une enfilade. Aucun autre coup n'est aussi fort.",
+       "Le roi noir protège sa tour en <span class=\"mv\">Rf8</span>.",
+       "<span class=\"mv\">Txf7+</span> : les tours disparaissent. Après <span class=\"mv\">…Rxf7</span>, tes deux pions contre aucun gagnent facilement."
+      ],
+      "fin": "Sans tours, ton roi escorte tes pions : la finale de pions est gagnée.",
+      "quiz": [
+       "q-tour-et-deux-pions-contre-tour"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avec du matériel de plus, échange les pièces, pas les pions. Un échec qui aligne le roi et la tour adverses peut forcer cet échange."
+     }
+    ]
+   },
+   {
+    "id": "tour-et-deux-pions-contre-tour-et-pion",
+    "titre": "Tour et deux pions contre tour et pion",
+    "theme": "x-tour-2p-p",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Avec un pion de plus en finale de tours, la tour la plus active l'emporte souvent. Mais quand une enfilade gagne la tour adverse ou force l'échange, la finale de pions qui reste décide tout de suite."
+     },
+     {
+      "t": "seq",
+      "titre": "L’échec sur la rangée du roi",
+      "fen": "8/3K4/1p6/5P2/7P/R7/5kr1/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Ra2+",
+       "Kg3",
+       "Rxg2+"
+      ],
+      "legendes": [
+       "<span class=\"mv\">Ta2+</span> ! Le roi noir f2 et sa tour g2 sont sur la même rangée : l'échec les prend en enfilade. C'est de loin le meilleur coup.",
+       "Le roi s'écarte en <span class=\"mv\">Rg3</span> pour défendre sa tour.",
+       "<span class=\"mv\">Txg2+</span> : tu échanges les tours. Tes pions f et h contre le pion b, avec ton roi déjà au centre : c'est gagné."
+      ],
+      "fin": "Après <span class=\"mv\">…Rxg2</span>, tes deux pions passés filent, et ton roi arrête le pion b.",
+      "quiz": [
+       "q-tour-et-deux-pions-contre-tour-et-pion"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avant de calculer une longue finale de tours, regarde si un échec ne gagne pas la tour adverse ou ne force pas l'échange vers une finale de pions gagnée."
+     }
+    ]
+   },
+   {
+    "id": "tour-contre-deux-pions-lies",
+    "titre": "Tour contre deux pions liés",
+    "theme": "x-tour-pions-lies",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Deux pions liés bien avancés tiennent souvent tête à une tour, à condition que leur roi soit à côté d'eux. Sans leur roi, la tour les ramasse un par un."
+     },
+     {
+      "t": "seq",
+      "titre": "Le roi à côté de ses pions",
+      "fen": "8/8/6K1/k2p4/2p5/7R/8/8 b - - 0 1",
+      "debut": [],
+      "camp": "b",
+      "coups": [
+       "Kb4",
+       "Kf5",
+       "c3"
+      ],
+      "legendes": [
+       "<span class=\"mv\">Rb4</span> ! Le seul coup qui sauve la nulle : ton roi vient soutenir le pion c4. Pousser <span class=\"mv\">d4</span> ou jouer <span class=\"mv\">Rb5</span> perd.",
+       "Le roi blanc revient, mais il est loin.",
+       "<span class=\"mv\">c3</span> : le pion avance, soutenu par ton roi. La tour seule ne peut pas l'arrêter sans aide."
+      ],
+      "fin": "La tour seule ne peut pas arrêter deux pions soutenus par leur roi : c'est nulle.",
+      "quiz": [
+       "q-tour-contre-deux-pions-lies"
+      ],
+      "verif": {
+       "resultat": "nulle",
+       "camp": "b"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avec les pions : ton roi à côté d'eux, jamais devant, et pousse-les ensemble. Avec la tour : attaque-les de côté ou par derrière, et ramène ton roi au plus vite."
+     }
+    ]
+   },
+   {
+    "id": "dame-et-pion-contre-dame",
+    "titre": "Dame et pion contre dame",
+    "theme": "x-dame-pion",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Dame contre dame, le danger vient des échecs : chaque échec peut cacher une enfilade (le roi devant sa dame sur une même ligne) ou une fourchette. Cherche-les pour toi, et cache ton roi des siens."
+     },
+     {
+      "t": "seq",
+      "titre": "Les échecs qui finissent en enfilade",
+      "fen": "1q6/8/8/4P3/k7/3Q2K1/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Qd1+",
+       "Ka5",
+       "Qa1+",
+       "Kb6",
+       "Qb1+"
+      ],
+      "legendes": [
+       "<span class=\"mv\">Dd1+</span> ! De loin le meilleur coup : les échecs vont pousser le roi noir vers sa dame.",
+       "Le roi noir s'écarte en <span class=\"mv\">Ra5</span>.",
+       "<span class=\"mv\">Da1+</span> : encore un échec, sur la colonne a.",
+       "Le roi va en <span class=\"mv\">Rb6</span>… sur la colonne de sa dame b8.",
+       "<span class=\"mv\">Db1+</span> : enfilade ! Le roi doit quitter la colonne b, et ta dame prend la dame b8."
+      ],
+      "fin": "Dame contre rien, avec un pion en plus : la partie est gagnée.",
+      "quiz": [
+       "q-dame-et-pion-contre-dame"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Dans les finales de dames, regarde chaque échec : un roi qui se place sur la ligne de sa dame se fait prendre en enfilade."
+     }
+    ]
+   },
+   {
+    "id": "fou-et-pion-contre-fou",
+    "titre": "Fou et pion contre fou (Centurini)",
+    "theme": "x-centurini",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Fous de même couleur, un pion de plus : le défenseur tient s'il bloque une case devant le pion, avec son roi ou sur la bonne diagonale de son fou. Mais si l'échange des fous laisse une finale de pions gagnée, échange-les : c'est le plus simple."
+     },
+     {
+      "t": "seq",
+      "titre": "Échanger vers une finale de pions gagnée",
+      "fen": "8/8/6k1/3P1b2/2K5/8/8/1B6 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Bxf5+",
+       "Kxf5",
+       "Kc5"
+      ],
+      "legendes": [
+       "<span class=\"mv\">Fxf5+</span> ! Tu échanges les fous avec échec : la finale roi et pion contre roi qui reste est gagnée, car ton roi est tout près du pion.",
+       "Le roi noir reprend.",
+       "<span class=\"mv\">Rc5</span> : ton roi d'abord, devant le pion. Pousser <span class=\"mv\">d6</span> tout de suite ne ferait que nulle."
+      ],
+      "fin": "Roi et pion contre roi, avec ton roi à côté du pion et le roi adverse loin : c'est gagné.",
+      "quiz": [
+       "q-fou-et-pion-contre-fou"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avant de chercher la manœuvre compliquée, demande-toi si un échange ne mène pas à une finale de pions gagnée."
+     }
+    ]
+   },
+   {
+    "id": "cavalier-et-pion-contre-cavalier",
+    "titre": "Cavalier et pion contre cavalier",
+    "theme": "x-cavalier-pion-cavalier",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Un cavalier est lent : il lui faut plusieurs sauts pour revenir devant un pion. Quand le cavalier adverse et son roi sont loin, pousse ton pion tout de suite : chaque temps compte."
+     },
+     {
+      "t": "seq",
+      "titre": "Le pion court plus vite que le cavalier",
+      "fen": "8/5k2/8/2P5/1K6/8/7n/3N4 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "c6",
+       "Ke6",
+       "Ka5"
+      ],
+      "legendes": [
+       "<span class=\"mv\">c6</span> ! Le cavalier h2 est à l'autre bout de l'échiquier : il n'arrivera pas à temps. C'est de loin le meilleur coup.",
+       "Le roi noir accourt.",
+       "<span class=\"mv\">Ra5</span> : ton roi se rapproche de c7 et de b7 pour escorter le pion jusqu'à la promotion."
+      ],
+      "fin": "Le pion avance, protégé par ton roi : le cavalier noir arrive trop tard.",
+      "quiz": [
+       "q-cavalier-et-pion-contre-cavalier"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avec le pion, avance tant que le cavalier adverse est loin. En défense, garde ton cavalier sur une case devant le pion, et ton roi près de lui."
+     }
+    ]
+   },
+   {
+    "id": "fou-contre-cavalier",
+    "titre": "Fou contre cavalier, avec des pions",
+    "theme": "x-fou-cavalier",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Le fou aime les pions sur les deux ailes : il va d'un bout à l'autre de l'échiquier en un coup, alors que le cavalier ne peut pas surveiller deux pions passés éloignés."
+     },
+     {
+      "t": "seq",
+      "titre": "Deux pions passés sur deux ailes",
+      "fen": "8/6k1/8/3P2P1/4p3/6n1/3B4/6K1 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "d6",
+       "Kf8",
+       "g6"
+      ],
+      "legendes": [
+       "<span class=\"mv\">d6</span> ! Le seul coup qui gagne : le pion d avance pendant que le roi noir doit aussi surveiller le pion g.",
+       "Le roi noir se rapproche du pion d.",
+       "<span class=\"mv\">g6</span> : l'autre pion avance à son tour. Le roi noir ne peut pas arrêter les deux, et le cavalier non plus."
+      ],
+      "fin": "Un des deux pions fera dame : deux pions passés éloignés, c'est souvent trop pour un roi et un cavalier.",
+      "quiz": [
+       "q-fou-contre-cavalier"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Avec le fou, crée des pions passés sur les deux ailes. Avec le cavalier, garde les pions d'un seul côté et ton roi au centre."
+     }
+    ]
+   },
+   {
+    "id": "tour-fou-et-pion-contre-tour",
+    "titre": "Tour, fou et pion contre tour",
+    "theme": "x-tour-fou-pion",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Le fou abrite ton roi et contrôle des cases devant le pion. Il sert aussi à attaquer : un échec de fou peut prendre en enfilade le roi adverse et sa tour sur une même diagonale."
+     },
+     {
+      "t": "seq",
+      "titre": "L’enfilade du fou",
+      "fen": "8/8/7R/1P1K4/1k6/r7/8/6B1 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Bc5+",
+       "Kc3",
+       "Bxa3"
+      ],
+      "legendes": [
+       "<span class=\"mv\">Fc5+</span> ! Le roi noir b4 et sa tour a3 sont sur la même diagonale : le fou les prend en enfilade.",
+       "Le roi doit quitter la diagonale.",
+       "<span class=\"mv\">Fxa3</span> : la tour noire tombe. Tour, fou et pion contre rien : c'est gagné."
+      ],
+      "fin": "Il ne reste plus qu'à pousser le pion b, ou à mater.",
+      "quiz": [
+       "q-tour-fou-et-pion-contre-tour"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Regarde les diagonales du roi adverse : une pièce derrière lui sur la même ligne se prend en enfilade."
+     }
+    ]
+   },
+   {
+    "id": "dame-contre-tour-et-pion",
+    "titre": "Dame contre tour et pion",
+    "theme": "x-dame-tour-pion",
+    "blocs": [
+     {
+      "t": "p",
+      "html": "Tour et pion bien groupés devant leur roi font souvent une forteresse que la dame ne perce pas. Attaque avant qu'elle se forme : une tour séparée de son roi se gagne par un échec bien placé."
+     },
+     {
+      "t": "seq",
+      "titre": "La tour séparée de son roi",
+      "fen": "1K6/Q7/4r3/8/3p4/2k5/8/8 w - - 0 1",
+      "debut": [],
+      "camp": "w",
+      "coups": [
+       "Qa3+",
+       "Kc2",
+       "Qa2+",
+       "Kc3",
+       "Qxe6"
+      ],
+      "legendes": [
+       "<span class=\"mv\">Da3+</span> ! De loin le meilleur coup : les échecs vont gagner la tour, trop loin de son roi.",
+       "Le roi noir s'écarte.",
+       "<span class=\"mv\">Da2+</span> : échec sur la 2e rangée, et ta dame vise aussi la tour e6 par la diagonale a2-e6.",
+       "Le roi noir pare l'échec…",
+       "<span class=\"mv\">Dxe6</span> : la tour tombe. Dame contre pion, c'est gagné."
+      ],
+      "fin": "Sans sa tour, le pion d ne fera pas dame : ton roi et ta dame s'en chargent.",
+      "quiz": [
+       "q-dame-contre-tour-et-pion"
+      ],
+      "verif": {
+       "resultat": "gain",
+       "camp": "w"
+      }
+     },
+     {
+      "t": "cle",
+      "html": "<strong>À retenir.</strong> Contre tour et pion, frappe vite : cherche les échecs qui séparent la tour de son roi, avant que la forteresse se forme."
+     }
+    ]
+   }
+  ],
+  "quiz": [
+   {
+    "id": "q-deux-pions-contre-deux",
+    "titre": "Le roi d’abord, le pion éloigné ensuite",
+    "fen": "8/p7/8/P1p1k3/8/4K1P1/8/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Kd3",
+     "Kd5",
+     "g4"
+    ],
+    "legendes": [
+     "<span class=\"mv\">Rd3</span> ! Le seul coup qui gagne : ton roi se tourne vers le pion c5 et la case c4. Pousser <span class=\"mv\">g4</span> tout de suite, ou <span class=\"mv\">Rd2</span>, ne fait que nulle.",
+     "Le roi noir garde c4 et reste au centre.",
+     "Maintenant <span class=\"mv\">g4</span> : le pion g file vers la promotion. Le roi noir doit choisir entre lui et le pion c5, et il ne peut pas tenir les deux."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     null,
+     null,
+     [
+      "d3c3",
+      "a5a6"
+     ]
+    ]
+   },
+   {
+    "id": "q-trois-pions-contre-deux",
+    "titre": "Échanger pour libérer la majorité",
+    "fen": "8/7p/6k1/4Kp2/6P1/1P6/2P5/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "gxf5+",
+     "Kf7",
+     "b4"
+    ],
+    "legendes": [
+     "<span class=\"mv\">gxf5+</span> ! Tu prends avec échec : il ne reste aux noirs qu'un pion, et tes pions b et c n'ont personne en face. Aucun autre coup ne gagne aussi nettement.",
+     "Le roi noir recule.",
+     "<span class=\"mv\">b4</span> : la majorité avance. Deux pions passés à l'aile dame, le roi noir ne peut pas les arrêter tout en surveillant ton pion f5."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     null,
+     null,
+     [
+      "e5f4",
+      "e5e4",
+      "c2c4"
+     ]
+    ]
+   },
+   {
+    "id": "q-tour-et-deux-pions-contre-tour",
+    "titre": "L’enfilade qui force l’échange",
+    "fen": "8/4kr2/8/7K/P7/1R3P2/8/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Rb7+",
+     "Kf8",
+     "Rxf7+"
+    ],
+    "legendes": [
+     "<span class=\"mv\">Tb7+</span> ! Échec sur la 7e rangée, et la tour noire f7 est juste derrière le roi : une enfilade. Aucun autre coup n'est aussi fort.",
+     "Le roi noir protège sa tour en <span class=\"mv\">Rf8</span>.",
+     "<span class=\"mv\">Txf7+</span> : les tours disparaissent. Après <span class=\"mv\">…Rxf7</span>, tes deux pions contre aucun gagnent facilement."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    }
+   },
+   {
+    "id": "q-tour-et-deux-pions-contre-tour-et-pion",
+    "titre": "L’échec sur la rangée du roi",
+    "fen": "8/3K4/1p6/5P2/7P/R7/5kr1/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Ra2+",
+     "Kg3",
+     "Rxg2+"
+    ],
+    "legendes": [
+     "<span class=\"mv\">Ta2+</span> ! Le roi noir f2 et sa tour g2 sont sur la même rangée : l'échec les prend en enfilade. C'est de loin le meilleur coup.",
+     "Le roi s'écarte en <span class=\"mv\">Rg3</span> pour défendre sa tour.",
+     "<span class=\"mv\">Txg2+</span> : tu échanges les tours. Tes pions f et h contre le pion b, avec ton roi déjà au centre : c'est gagné."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    }
+   },
+   {
+    "id": "q-tour-contre-deux-pions-lies",
+    "titre": "Le roi à côté de ses pions",
+    "fen": "8/8/6K1/k2p4/2p5/7R/8/8 b - - 0 1",
+    "debut": [],
+    "coups": [
+     "Kb4",
+     "Kf5",
+     "c3"
+    ],
+    "legendes": [
+     "<span class=\"mv\">Rb4</span> ! Le seul coup qui sauve la nulle : ton roi vient soutenir le pion c4. Pousser <span class=\"mv\">d4</span> ou jouer <span class=\"mv\">Rb5</span> perd.",
+     "Le roi blanc revient, mais il est loin.",
+     "<span class=\"mv\">c3</span> : le pion avance, soutenu par ton roi. La tour seule ne peut pas l'arrêter sans aide."
+    ],
+    "camp": "b",
+    "verif": {
+     "resultat": "nulle",
+     "camp": "b"
+    }
+   },
+   {
+    "id": "q-dame-et-pion-contre-dame",
+    "titre": "Les échecs qui finissent en enfilade",
+    "fen": "1q6/8/8/4P3/k7/3Q2K1/8/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Qd1+",
+     "Ka5",
+     "Qa1+",
+     "Kb6",
+     "Qb1+"
+    ],
+    "legendes": [
+     "<span class=\"mv\">Dd1+</span> ! De loin le meilleur coup : les échecs vont pousser le roi noir vers sa dame.",
+     "Le roi noir s'écarte en <span class=\"mv\">Ra5</span>.",
+     "<span class=\"mv\">Da1+</span> : encore un échec, sur la colonne a.",
+     "Le roi va en <span class=\"mv\">Rb6</span>… sur la colonne de sa dame b8.",
+     "<span class=\"mv\">Db1+</span> : enfilade ! Le roi doit quitter la colonne b, et ta dame prend la dame b8."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     null,
+     null,
+     [
+      "d1d5",
+      "d1d2",
+      "d1e1"
+     ],
+     null,
+     [
+      "a1b2"
+     ]
+    ]
+   },
+   {
+    "id": "q-fou-et-pion-contre-fou",
+    "titre": "Échanger vers une finale de pions gagnée",
+    "fen": "8/8/6k1/3P1b2/2K5/8/8/1B6 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Bxf5+",
+     "Kxf5",
+     "Kc5"
+    ],
+    "legendes": [
+     "<span class=\"mv\">Fxf5+</span> ! Tu échanges les fous avec échec : la finale roi et pion contre roi qui reste est gagnée, car ton roi est tout près du pion.",
+     "Le roi noir reprend.",
+     "<span class=\"mv\">Rc5</span> : ton roi d'abord, devant le pion. Pousser <span class=\"mv\">d6</span> tout de suite ne ferait que nulle."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     [
+      "d5d6"
+     ],
+     null,
+     [
+      "c4b5",
+      "c4d4",
+      "c4b4"
+     ]
+    ]
+   },
+   {
+    "id": "q-cavalier-et-pion-contre-cavalier",
+    "titre": "Le pion court plus vite que le cavalier",
+    "fen": "8/5k2/8/2P5/1K6/8/7n/3N4 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "c6",
+     "Ke6",
+     "Ka5"
+    ],
+    "legendes": [
+     "<span class=\"mv\">c6</span> ! Le cavalier h2 est à l'autre bout de l'échiquier : il n'arrivera pas à temps. C'est de loin le meilleur coup.",
+     "Le roi noir accourt.",
+     "<span class=\"mv\">Ra5</span> : ton roi se rapproche de c7 et de b7 pour escorter le pion jusqu'à la promotion."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     null,
+     null,
+     [
+      "b4b5"
+     ]
+    ]
+   },
+   {
+    "id": "q-fou-contre-cavalier",
+    "titre": "Deux pions passés sur deux ailes",
+    "fen": "8/6k1/8/3P2P1/4p3/6n1/3B4/6K1 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "d6",
+     "Kf8",
+     "g6"
+    ],
+    "legendes": [
+     "<span class=\"mv\">d6</span> ! Le seul coup qui gagne : le pion d avance pendant que le roi noir doit aussi surveiller le pion g.",
+     "Le roi noir se rapproche du pion d.",
+     "<span class=\"mv\">g6</span> : l'autre pion avance à son tour. Le roi noir ne peut pas arrêter les deux, et le cavalier non plus."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    }
+   },
+   {
+    "id": "q-tour-fou-et-pion-contre-tour",
+    "titre": "L’enfilade du fou",
+    "fen": "8/8/7R/1P1K4/1k6/r7/8/6B1 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Bc5+",
+     "Kc3",
+     "Bxa3"
+    ],
+    "legendes": [
+     "<span class=\"mv\">Fc5+</span> ! Le roi noir b4 et sa tour a3 sont sur la même diagonale : le fou les prend en enfilade.",
+     "Le roi doit quitter la diagonale.",
+     "<span class=\"mv\">Fxa3</span> : la tour noire tombe. Tour, fou et pion contre rien : c'est gagné."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
+    },
+    "acceptes": [
+     null,
+     null,
+     [
+      "h6h3"
+     ]
+    ]
+   },
+   {
+    "id": "q-dame-contre-tour-et-pion",
+    "titre": "La tour séparée de son roi",
+    "fen": "1K6/Q7/4r3/8/3p4/2k5/8/8 w - - 0 1",
+    "debut": [],
+    "coups": [
+     "Qa3+",
+     "Kc2",
+     "Qa2+",
+     "Kc3",
+     "Qxe6"
+    ],
+    "legendes": [
+     "<span class=\"mv\">Da3+</span> ! De loin le meilleur coup : les échecs vont gagner la tour, trop loin de son roi.",
+     "Le roi noir s'écarte.",
+     "<span class=\"mv\">Da2+</span> : échec sur la 2e rangée, et ta dame vise aussi la tour e6 par la diagonale a2-e6.",
+     "Le roi noir pare l'échec…",
+     "<span class=\"mv\">Dxe6</span> : la tour tombe. Dame contre pion, c'est gagné."
+    ],
+    "camp": "w",
+    "verif": {
+     "resultat": "gain",
+     "camp": "w"
     }
    }
   ]
