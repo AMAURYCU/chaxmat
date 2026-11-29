@@ -267,7 +267,12 @@ Toronto), un réseau de neurones appris sur des millions de parties Lichess, de 
 l'application, sans connexion. Ton Elo chess.com est converti vers son échelle : 366
 donne 800, 450 donne 870, 2 000 donne 2 150 (au-delà de 500 chess.com, c'est une
 estimation). Sur les parties de tes adversaires (200 à 500 Elo chess.com), Maia3 prévoit
-le coup joué en premier choix 48 % du temps ; l'ancien modèle, 38 %.
+le coup joué en premier choix 48 % du temps ; l'ancien modèle, 38 %. Le bot tire son coup
+selon les probabilités de Maia, sauf ceux qu'elle juge presque impossibles (moins de
+1 %) : c'étaient surtout des pièces données sans raison, et sans eux il gaffe comme tes
+adversaires autour de 440 Elo (9,6 % des coups, contre 10,6 % avec). Chaque partie garde
+d'où vient chacun de ses coups (livre, Maia et la probabilité du coup, ancien modèle,
+occasion offerte, secours), pour comprendre après coup un coup étrange.
 
 Stockfish note toujours tous les coups possibles : pour les occasions tactiques, le
 thème des finales, l'abandon, et un filet de sécurité. Le bot ne fait jamais pat quand il
@@ -495,10 +500,13 @@ plans à long terme.
   repris au moins l'équivalent.
 - **Coup brillant** : le meilleur coup ou presque, qui offre au moins 2 points de
   matériel (y compris une pièce qu'on ne reprend qu'en promouvant), accepté ou refusé
-  sauf pièce protégée par une contre-menace évidente. La position reste bonne, aucun
-  autre coup ne gagnait déjà à coup sûr (plus de 97 % selon la formule de Lichess) ni
-  ne valait mieux d'un point, et une promotion ne compte jamais (la dame qu'on
-  laisse prendre ne coûtait qu'un pion).
+  sauf pièce protégée par une contre-menace évidente (une prise qui rend aussitôt
+  autant). Une pièce qu'on ne peut pas prendre sans être mat compte, comme sur
+  chess.com : c'est le sacrifice brillant par excellence. La position reste bonne,
+  aucun autre coup ne gagnait déjà à coup sûr (plus de 97 % selon la formule de
+  Lichess) ni ne valait mieux d'un point — sauf quand le sacrifice mate : un autre mat
+  ne l'empêche pas s'il n'est pas plus rapide —, et une promotion ne compte jamais (la
+  dame qu'on laisse prendre ne coûtait qu'un pion).
 - **Très bon coup** : le premier choix du moteur, quand le deuxième était au moins
   2 points moins bon et ne gagnait pas déjà à coup sûr (plus de 97 % selon la formule
   de Lichess).

@@ -36,7 +36,7 @@ const J = {
   motifs: new Set(), finales: false, occasions: [], occasionEnCours: null, dernierCadeau: -99,
   niveauxAvant: {}, abandonPermis: true,
   perso: null, persoType: null,
-  maiaElo: null, maiaEloAdv: null, moteurBot: null, maiaPanne: null,
+  maiaElo: null, maiaEloAdv: null, moteurBot: null, maiaPanne: null, trace: [],
   pile: [], reprises: 0, vue: null, vueNouveau: false, materiel: null,
 };
 /* Les occasions tactiques : au plus une fois tous les ATTENTE_CADEAU demi-coups
@@ -173,6 +173,7 @@ function sauverPartieEnCours() {
     })),
     maiaElo: J.maiaElo,
     maiaEloAdv: J.maiaEloAdv,
+    trace: J.trace.slice(),
     orientation: J.plateau ? J.plateau.orientation : J.camp,
   };
   try { localStorage.setItem(CLE_REPRISE, JSON.stringify(etat)); } catch (e) { /* stockage indisponible */ }
@@ -634,6 +635,7 @@ function lancerPartie(opts) {
     reprises: repSauvee && typeof repSauvee.reprises === 'number' ? repSauvee.reprises : 0,
     pile, sortie, sortieMsg: sortie ? (repSauvee.sortieMsg || null) : null, fin: null,
     maiaElo, maiaEloAdv, moteurBot: null, maiaPanne: null,
+    trace: repSauvee && Array.isArray(repSauvee.trace) ? repSauvee.trace.filter(x => parseInt(x, 10) < nbPlies) : [],
     vue: null, vueNouveau: false,
   });
   majMaiaPanne();
@@ -783,6 +785,7 @@ function reprendreCoup() {
     J.occasionEnCours = null;
   }
   J.dernierCadeau = snap.dernierCadeau;
+  J.trace = J.trace.filter(x => parseInt(x, 10) < snap.ply);
   J.depuis = Date.now();
   J.reprises++;
   J.vue = null;
@@ -831,6 +834,36 @@ function allerVue(ply) {
   majMateriel();
   majEcran();
 }
+/* Les lignes de Stockfish réduites aux coups légaux de la position, chacun
+   une fois (la première ligne, la mieux classée). */
+function lignesValides(lignes, legaux) {
+  const vus = new Set();
+  return (lignes || []).filter(l => l && legaux.has(l.uci) && Number.isFinite(l.cp) && !vus.has(l.uci) && vus.add(l.uci));
+}
+/* Aucun moteur n'a répondu. Avant, le bot jouait le premier coup légal (une
+   tour donnée en b8, par exemple) ; maintenant le choix de Maia si elle est
+   prête, sinon un coup au hasard parmi ceux qui ne laissent pas la pièce
+   jouée en prise. */
+const VAL_SECOURS = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+async function coupDeSecours(fen) {
+  const ls = J.jeu.moves({ verbose: true });
+  if (!ls.length) return null;
+  try {
+    if (J.maiaElo && typeof Maia !== 'undefined' && Maia.etat() === 'pret') {
+      const historique = J.jeu.history({ verbose: true }).slice(-7).map(m => m.before);
+      const pol = await Maia.politique({ fen, historique, selfElo: J.maiaElo, oppoElo: J.maiaEloAdv });
+      const legaux = ls.map(uciDe), q = sansQueueMaia(legaux.map(x => pol.coups.get(x) || 0));
+      if (q.some(v => v > 0)) return Maia.tirer(new Map(legaux.map((x, i) => [x, q[i]])), Math.random, 1);
+    }
+  } catch (e) { console.warn('bot (secours)', e); }
+  const sur = (m) => {
+    const j = new Chess(fen); j.move(m);
+    return Bot.seeSimple(j, m.to, j.turn()) - (m.captured ? VAL_SECOURS[m.captured] : 0) <= 0;
+  };
+  const surs = ls.filter(sur);
+  const choix = surs.length ? surs : ls;
+  return uciDe(choix[Math.floor(Math.random() * choix.length)]);
+}
 async function jouerBot() {
   if (!J.enCours || J.jeu.turn() === J.camp) return;
   const jeton = J.jeton, fen = J.jeu.fen(), ply = J.jeu.history().length, t0 = Date.now();
@@ -840,17 +873,31 @@ async function jouerBot() {
      ou miroir (ce sont leurs coups). En partie libre, le bot standard quitte
      la théorie comme un joueur de son niveau (Bot.suitLivre). */
   const duLivre = livre.length > 0 && (!J.libre || !!J.persoType || Math.random() < Bot.suitLivre(J.elo));
-  let uci = null, meilleurCp = null;
+  let uci = null, meilleurCp = null, source = null;
   try {
     if (duLivre) {
       uci = Bot.tirer(livre, a => a.poids, Math.random).u;
+      source = 'L';
     } else {
       await J.moteur.pret();
       /* tous les coups légaux (Stockfish.js plafonne MultiPV à 256 : au-delà,
          la valeur est ignorée et il n'en rend qu'un — le bot jouait alors
          toujours le meilleur coup) */
-      const lignes = await J.moteur.multi(fen, NOEUDS_BOT, Math.min(256, J.jeu.moves().length));
+      const legaux = new Set(J.jeu.moves({ verbose: true }).map(uciDe));
+      let lignes = await J.moteur.multi(fen, NOEUDS_BOT, Math.min(256, legaux.size));
       if (jeton !== J.jeton) return;
+      /* Les lignes doivent être celles de cette position, une par coup légal :
+         sinon (réponse d'une autre recherche, recherche coupée) le choix ne
+         portait que sur les coups présents. On redemande une fois, puis on ne
+         garde que les coups légaux, chacun une fois. La trace le note (« ! »). */
+      let anomalie = '';
+      if (lignesValides(lignes, legaux).length !== legaux.size) {
+        anomalie = '!';
+        lignes = await J.moteur.multi(fen, NOEUDS_BOT, Math.min(256, legaux.size));
+        if (jeton !== J.jeton) return;
+        if (lignesValides(lignes, legaux).length !== legaux.size) anomalie = '!!';
+      }
+      lignes = lignesValides(lignes, legaux);
       J.nbLignes = lignes.length;
       const h = J.jeu.history({ verbose: true });
       /* aucune ligne (moteur interrompu) : ni occasion vérifiée, ni abandon */
@@ -859,10 +906,18 @@ async function jouerBot() {
       const ch = await choisirCoupBot(lignes, fen, ply, h.length ? h[h.length - 1] : null);
       if (jeton !== J.jeton) return;
       uci = ch && ch.uci;
+      if (ch) source = (ch.sorte === 'cadeau' ? 'C' : J.moteurBot === 'maia' ? 'M' + Math.round(100 * (ch.p || 0)) : 'A') + anomalie;
     }
   } catch (e) { console.warn('bot', e); }
   if (jeton !== J.jeton || !J.enCours) return;
-  if (!uci) { const ls = J.jeu.moves({ verbose: true }); if (!ls.length) return; uci = uciDe(ls[0]); }
+  if (!uci) {
+    uci = await coupDeSecours(fen);
+    if (jeton !== J.jeton || !J.enCours || !uci) return;
+    source = 'S';
+  }
+  /* la trace du coup : d'où il vient (livre, Maia et sa probabilité, ancien
+     moteur, occasion offerte, secours), gardée avec la partie */
+  J.trace.push(ply + ':' + source);
   const ctx = contexteTemps(uci, meilleurCp);
   const attente = Bot.tempsReflexion(J.pendule, J.temps[J.jeu.turn()], ply, !duLivre, Math.random, ctx) - (Date.now() - t0);
   if (attente > 0) await new Promise(r => setTimeout(r, attente));
@@ -952,6 +1007,20 @@ async function attendreMaia() {
   }
   return false;
 }
+/* La queue de Maia : les coups qu'elle juge presque impossibles (moins de
+   1 %) ne sont pas tirés. Sur 459 positions jouables de parties réelles
+   autour de 440 Elo, Maia 900 met 3,9 % de sa probabilité dans cette queue,
+   à peu près ce que les humains y jouent (3,3 %), mais 37 % de cette masse
+   sont des gaffes, contre 2 coups sur 15 chez les humains : des pièces
+   données sans raison (…Dd8, …Fd6, à 0,2 et 0,3 %). Les humains gaffent sur
+   9,6 % des coups, Maia 900 sur 10,6 % ; sans la queue, 9,6 %. */
+const SEUIL_MAIA = 0.01;
+function sansQueueMaia(p) {
+  const s = p.reduce((a, v) => a + v, 0);
+  if (!(s > 0)) return p;
+  const q = p.map(v => (v / s >= SEUIL_MAIA ? v : 0));
+  return q.some(v => v > 0) ? q : p;
+}
 /* Le choix ordinaire avec Maia : probabilités restreintes aux coups notés par
    Stockfish, filet de sécurité (pat et sous-promotions), puis facteurs du
    thème « finales » comme dans Bot.tirerCoup. */
@@ -969,6 +1038,7 @@ async function choisirCoupMaia(lignes, fen, reglage) {
     const cps = cs.map(l => l.cp);
     const pertes = cps.map(cp => Math.max(0, borneMaia(meilleur) - borneMaia(cp)));
     let p = ucis.map(u => pol.coups.get(u) || 0);
+    p = sansQueueMaia(p);
     p = Bot.filet(fen, ucis, cps, p);
     if (reglage && reglage.simplifier) {
       p = p.slice();
@@ -984,8 +1054,9 @@ async function choisirCoupMaia(lignes, fen, reglage) {
     const coups = new Map();
     for (let j = 0; j < ucis.length; j++) coups.set(ucis[j], p[j]);
     const uci = Maia.tirer(coups, Math.random, 1);
-    const perte = pertes[ucis.indexOf(uci)];
-    return { uci, sorte: perte >= 300 ? 'gaffe' : perte >= 100 ? 'erreur' : 'normal', perte };
+    const k = ucis.indexOf(uci), perte = pertes[k];
+    const somme = p.reduce((a, v) => a + v, 0);
+    return { uci, sorte: perte >= 300 ? 'gaffe' : perte >= 100 ? 'erreur' : 'normal', perte, p: somme > 0 ? p[k] / somme : 0 };
   } catch (e) {
     console.warn('maia', e);
     if (jeton === J.jeton) {
@@ -1291,6 +1362,7 @@ function enregistrerPartie(score, resultat, raison) {
   if (J.persoType) p.bot.perso = J.persoType;
   /* le niveau Maia du bot (le moteur du dernier coup dit s'il a servi) */
   if (J.maiaElo) { p.bot.maia = J.maiaElo; p.bot.moteur = J.moteurBot || 'livre'; }
+  if (J.trace.length) p.bot.trace = J.trace.join(' ');
   partiesBot()[id] = p;
   sauver();
   return p;
