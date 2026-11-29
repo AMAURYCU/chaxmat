@@ -55,7 +55,8 @@ Everything runs on your computer: no account, no remote server, no ads.
 - **Progress** day by day, filtered by time control (blitz, rapid…) and by site, with one
   Elo curve per time control and site.
 - **Today's session**: about fifteen exercises picked from your opening mistakes and your
-  most useful blunders (recent, costly, and of the kind you keep making).
+  most useful blunders (recent, costly, and of the kind you keep making), in two parts,
+  openings and blunders, each with its own progress and button.
 - **Level setting** (beginner, intermediate, advanced), which adjusts how games are
   judged.
 - **Two languages**, English and French, lessons included: the `FR · EN` menu at the top

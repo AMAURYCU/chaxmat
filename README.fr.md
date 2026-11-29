@@ -59,7 +59,8 @@ Tout tourne sur ta machine : il n'y a ni compte, ni serveur distant, ni publicit
   une courbe Elo par cadence et par site.
 - **Ma séance du jour** : une quinzaine d'exercices choisis parmi tes erreurs
   d'ouverture et tes gaffes les plus utiles (récentes, chères, et du genre que tu
-  refais souvent).
+  refais souvent), en deux parties, ouvertures et gaffes, chacune avec sa progression
+  et son bouton.
 - **Réglage de niveau** (débutant, intermédiaire, confirmé), qui ajuste le jugement des
   parties.
 - **Deux langues**, français et anglais, leçons comprises : le menu `FR · EN` en haut de

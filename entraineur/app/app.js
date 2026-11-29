@@ -2176,11 +2176,14 @@ function construireSeance(jour) {
   return { jour: jour || aujourdhui(), ids, faits: {} };
 }
 
-function restantsSeance(s) {
+/* `type` ('ouverture' ou 'gaffe') est facultatif : sans lui, tout ce qui reste
+   (la pastille compte l'ensemble de la séance). */
+function restantsSeance(s, type) {
   if (!s || !Array.isArray(s.ids)) return [];
   const faits = s.faits || {};
   const exos = S.d.exos || {};
-  return s.ids.filter(id => !faits[id] && exos[id] && exos[id].solution);
+  return s.ids.filter(id => !faits[id] && exos[id] && exos[id].solution
+    && (!type || typeIdExo(id) === type));
 }
 
 function seanceDuJour() {
@@ -2216,12 +2219,18 @@ function acterSeance(ex, etat) {
   majBadges();
 }
 
-function demarrerSeance() {
+/* Une partie à la fois : 'ouverture' ou 'gaffe'. Sans argument, la première
+   partie qui a encore des exercices (ouvertures d'abord, comme la séance). */
+function demarrerSeance(type) {
   collecterExos();
   const s = seanceDuJour();
-  const liste = restantsSeance(s).map(id => S.d.exos[id]).filter(Boolean);
+  if (type !== 'ouverture' && type !== 'gaffe') {
+    type = ['ouverture', 'gaffe'].find(t => restantsSeance(s, t).length);
+  }
+  const liste = type ? restantsSeance(s, type).map(id => S.d.exos[id]).filter(Boolean) : [];
   if (!liste.length) { vueEntrainement(); return; }
-  demarrerExos(null, null, { liste, titre: tx('Ma séance du jour'), seance: true });
+  const titre = type === 'ouverture' ? tx('Séance du jour — ouvertures') : tx('Séance du jour — gaffes');
+  demarrerExos(null, null, { liste, titre, seance: true, seanceType: type });
 }
 
 /* ---------- le quiz ---------- */
@@ -2241,7 +2250,7 @@ function demarrerExos(type, unSeul, opts) {
   A = null; window.A = null; S.drill = 'exo';
   const p = boiteDrill(titre, '');
   D = Object.assign(D || {}, {
-    mode: 'exo', typeExo: type, titreExo: o.titre || null, seance: !!o.seance,
+    mode: 'exo', typeExo: type, titreExo: o.titre || null, seance: !!o.seance, seanceType: o.seanceType || null,
     liste: liste.slice(), i: 0, fautes: 0,
     plateau: p, ch: null, carte: null, comptes: new Set(), acquises: 0,
     rates: new Set(),                     // fautes ou indices pendant ce passage
@@ -2822,13 +2831,19 @@ function majBlocSeance() {
   const finie = total > 0 && nbReste === 0;
   box.classList.toggle('seance-finie', finie);
 
-  const nbOuv = actives.filter(id => typeIdExo(id) === 'ouverture').length;
-  const nbGaf = actives.filter(id => typeIdExo(id) === 'gaffe').length;
-  const compo = nbOuv && nbGaf
-    ? tx('{0} erreur(s) d’ouverture, {1} gaffe(s)', [nbOuv, nbGaf])
-    : nbOuv
-      ? tx('{0} erreur(s) d’ouverture', [nbOuv])
-      : nbGaf ? tx('{0} gaffe(s) en jeu', [nbGaf]) : '';
+  /* Une ligne par partie présente ; une partie sans exercice actif n'en a pas. */
+  const parties = [
+    { type: 'ouverture', nom: tx('Ouvertures') },
+    { type: 'gaffe', nom: tx('Gaffes') },
+  ].map(pa => {
+    const ids = actives.filter(id => typeIdExo(id) === pa.type);
+    const f = ids.filter(id => faits[id]);
+    return Object.assign(pa, {
+      total: ids.length, faits: f.length, reste: ids.length - f.length,
+      ok: f.filter(id => faits[id] === 'ok').length,
+      rate: f.filter(id => faits[id] === 'rate').length,
+    });
+  }).filter(pa => pa.total);
 
   const tag = finie
     ? el('span', { class: 'tag grn' }, tx('Séance finie'))
@@ -2864,8 +2879,11 @@ function majBlocSeance() {
     const nbRate = faitsIds.filter(id => faits[id] === 'rate').length;
     box.append(
       el('p', { class: 'seance-bilan' },
-        tx('Séance finie : {0} réussi(s) du premier coup, {1} raté(s).', [nbOk, nbRate])),
-      compo ? el('p', { class: 'sous seance-compo' }, compo) : null);
+        tx('Séance finie : {0} réussi(s) du premier coup, {1} raté(s).', [nbOk, nbRate])));
+    /* Le détail par partie, sans bouton : tout est fait. */
+    if (parties.length > 1) {
+      box.append(el('div', { class: 'seance-parties' }, ...parties.map(pa => ligneSeance(pa))));
+    }
     const suite = boutonsSuite();
     if (suite.length) box.append(el('div', { class: 'ligne-ctrl seance-ctrl' }, ...suite));
     return;
@@ -2873,15 +2891,25 @@ function majBlocSeance() {
 
   const min = Math.max(1, Math.round(total * SEANCE_SEC_EXO / 60));
   box.append(
-    el('p', { class: 'seance-meta' }, tx('{0} exercice(s) · environ {1} min', [total, min])),
-    compo ? el('p', { class: 'sous seance-compo' }, compo) : null);
-  if (nbFaits) {
-    box.append(el('div', { class: 'barre seance-barre' },
-      el('i', { style: `width:${Math.round(100 * nbFaits / total)}%` })));
-  }
-  box.append(el('div', { class: 'ligne-ctrl seance-ctrl' },
-    el('button', { class: 'b seance-btn', id: 'btn-seance', onclick: demarrerSeance },
-      nbFaits ? tx('Continuer ({0} restant(s))', [nbReste]) : tx('Commencer'))));
+    el('div', { class: 'seance-parties' }, ...parties.map(pa => ligneSeance(pa))),
+    el('p', { class: 'seance-meta' }, tx('{0} exercice(s) · environ {1} min', [total, min])));
+}
+
+/* Une ligne de la séance : nom, compteur, barre, puis bouton ou bilan court. */
+function ligneSeance(pa) {
+  const fini = pa.reste === 0;
+  const action = fini
+    ? el('span', { class: 'seance-bilan-court' },
+      tx('Finie : {0} du premier coup, {1} raté(s)', [pa.ok, pa.rate]))
+    : el('button', { class: 'b seance-btn', id: 'btn-seance-' + pa.type,
+      onclick: () => demarrerSeance(pa.type) },
+    pa.faits ? tx('Continuer ({0} restant(s))', [pa.reste]) : tx('Commencer ({0})', [pa.reste]));
+  return el('div', { class: 'seance-ligne' + (fini ? ' finie' : ''), 'data-partie': pa.type },
+    el('span', { class: 'seance-nom' }, pa.nom),
+    el('span', { class: 'seance-compte' }, `${pa.faits}/${pa.total}`),
+    el('div', { class: 'barre seance-barre' },
+      el('i', { style: `width:${Math.round(100 * pa.faits / pa.total)}%` })),
+    action);
 }
 
 /* ---------- entraînement ---------- */
@@ -3623,7 +3651,7 @@ async function init() {
     if (S.drill === 'arbre') return demarrerArbre(S.dernierArbre);
     /* On repart de la base, pas de la liste du passage précédent : les
        positions acquises entre-temps n'ont plus à revenir. */
-    if (S.drill === 'exo') return D.seance ? demarrerSeance() : demarrerExos(D.typeExo);
+    if (S.drill === 'exo') return D.seance ? demarrerSeance(D.seanceType || undefined) : demarrerExos(D.typeExo);
     if (S.drill === 'quiz-ouv') { if (QO) clearTimeout(QO.minuteur); return QO && QO.ctl && QO.ctl.recommencer(); }
   });
   $('#btn-quitter').addEventListener('click', () => {

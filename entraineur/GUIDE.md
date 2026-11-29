@@ -136,10 +136,11 @@ du HTML ou du code s'affiche tel quel, sans jamais s'exécuter.
 ## Entraînement
 
 **Ma séance du jour.** En haut de l'onglet, une séance courte tire jusqu'à 15 exercices
-pour la journée : tes erreurs d'ouverture d'abord (au plus 5), puis tes gaffes en jeu.
-Elle reste fixée jusqu'au lendemain, pour reprendre là où tu t'es arrêté. La pastille de
-l'onglet indique ce qu'il reste à faire ; une fois finie, des boutons proposent la suite
-(répertoire, quiz).
+pour la journée, en deux parties : tes erreurs d'ouverture (au plus 5) et tes gaffes en
+jeu. Chaque partie a sa ligne, sa progression, son bouton et son bilan, et se fait
+quand tu veux, l'une sans l'autre. La séance reste fixée jusqu'au lendemain, pour
+reprendre là où tu t'es arrêté. La pastille de l'onglet indique ce qu'il reste à faire ;
+une fois la séance finie, des boutons proposent la suite (répertoire, quiz).
 
 Six blocs en dessous : tes erreurs d'ouverture, tes gaffes en jeu, tes répertoires,
 les quiz des leçons, les mats et finales, et les tactiques. Les gaffes sont classées par

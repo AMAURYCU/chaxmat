@@ -505,10 +505,24 @@ button.lien-gaffe:hover{border-color:var(--accent);color:var(--accent-2)}
 .seance-meta{margin:4px 0 4px;font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;
   font-size:14px;font-weight:600;color:var(--ink)}
 .seance-bilan{margin:4px 0 4px;font-size:1rem;font-weight:600;color:var(--ink)}
-.seance-jour > .seance-compo{margin:0 0 14px}
-.seance-barre{max-width:340px;margin:0 0 14px}
+.seance-barre{margin:0}
 .seance-ctrl{margin:0}
 button.b.seance-btn{padding:12px 24px;font-size:14.5px;font-weight:700}
+/* une ligne par partie : nom, compteur, barre, puis bouton ou bilan ; sur un
+   petit écran, le bouton passe sous le reste au lieu de déborder */
+.seance-parties{margin:6px 0 10px}
+.seance-ligne{display:grid;grid-template-columns:6.5em 4em minmax(60px,280px) auto;justify-content:start;
+  align-items:center;gap:6px 14px;padding:9px 0;border-top:1px solid var(--line)}
+.seance-ligne:first-child{border-top:none}
+.seance-nom{font-weight:600;color:var(--ink)}
+.seance-compte{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13.5px;color:var(--muted)}
+.seance-ligne button.b.seance-btn{padding:8px 16px;font-size:13.5px}
+.seance-bilan-court{font-size:.85rem;color:var(--muted)}
+@media (max-width:520px){
+  .seance-ligne{grid-template-columns:auto auto 1fr;justify-content:stretch}
+  .seance-ligne > .seance-barre{grid-column:1 / -1;order:3}
+  .seance-ligne > button,.seance-ligne > .seance-bilan-court{grid-column:1 / -1;order:4}
+}
 .exo-item{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   padding:9px 0;border-top:1px solid var(--line);font-size:.9rem}
 .exo-item:first-child{border-top:none}

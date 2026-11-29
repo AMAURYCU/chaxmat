@@ -688,13 +688,28 @@ test('application', { timeout: 600000 }, async (t) => {
     assert.strictEqual(lendemain.change, true, 'nouvelle séance tirée le lendemain');
 
     await page.click('nav button[data-onglet="entrainement"]');
-    await page.waitForFunction(() => !document.getElementById('ent-accueil').hidden && !!document.getElementById('btn-seance'));
+    await page.waitForFunction(() => !document.getElementById('ent-accueil').hidden && !!document.getElementById('btn-seance-gaffe'));
     const badgeAvant = await page.evaluate(() => Number(document.getElementById('badge-ent').textContent));
     assert.strictEqual(badgeAvant, 15);
 
-    await page.click('#btn-seance');
+    /* Deux parties indépendantes : une ligne et un bouton chacune. */
+    const lignes = await page.evaluate(() => ({
+      parties: [...document.querySelectorAll('#bloc-seance .seance-ligne')].map((l) => l.dataset.partie),
+      boutons: [...document.querySelectorAll('#bloc-seance .seance-ligne button')].map((b) => [b.closest('.seance-ligne').dataset.partie, b.id]),
+      compteurs: [...document.querySelectorAll('#bloc-seance .seance-ligne .seance-compte')].map((c) => c.textContent),
+    }));
+    assert.deepStrictEqual(lignes.parties, ['ouverture', 'gaffe']);
+    assert.deepStrictEqual(lignes.boutons, [['ouverture', 'btn-seance-ouverture'], ['gaffe', 'btn-seance-gaffe']]);
+    assert.ok(lignes.compteurs.every((c) => /^0\/\d+$/.test(c)), JSON.stringify(lignes.compteurs));
+    const nbGaffes = avant.types.filter((x) => x === 'gaffe').length;
+
+    await page.click('#btn-seance-gaffe');
     await page.waitForFunction(() => S.drill === 'exo' && D && D.seance && D.exo && !document.getElementById('ent-drill').hidden);
-    assert.strictEqual(await page.textContent('#drill-titre'), 'Ma séance du jour');
+    assert.strictEqual(await page.textContent('#drill-titre'), 'Séance du jour — gaffes');
+    const typesListe = await page.evaluate(() => ({ types: D.liste.map((ex) => ex.type), partie: D.seanceType }));
+    assert.strictEqual(typesListe.partie, 'gaffe');
+    assert.strictEqual(typesListe.types.length, nbGaffes);
+    assert.ok(typesListe.types.every((x) => x === 'gaffe'), 'que des gaffes : ' + typesListe.types);
     const resolu = await page.evaluate(() => {
       const ex = D.exo;
       const u = ex.solution;
@@ -709,6 +724,14 @@ test('application', { timeout: 600000 }, async (t) => {
     assert.strictEqual(resolu.badge, badgeAvant - 1);
 
     await page.evaluate(() => { arreterDrill(); vueEntrainement(); });
+    const compte = await page.evaluate(() => {
+      const c = (p) => document.querySelector(`#bloc-seance .seance-ligne[data-partie="${p}"] .seance-compte`).textContent;
+      const bouton = document.getElementById('btn-seance-gaffe').textContent;
+      return { gaffe: c('gaffe'), ouverture: c('ouverture'), bouton };
+    });
+    assert.strictEqual(compte.gaffe, '1/' + nbGaffes);
+    assert.strictEqual(compte.ouverture, '0/' + (15 - nbGaffes), 'les ouvertures n’ont pas bougé');
+    assert.ok(compte.bouton.includes('Continuer'), compte.bouton);
     await page.waitForFunction(() => !SAUVE.sale && !SAUVE.enCours, null, { timeout: 10000 });
     assert.deepStrictEqual(suivi.erreurs, []);
     assert.deepStrictEqual(suivi.csp, []);
