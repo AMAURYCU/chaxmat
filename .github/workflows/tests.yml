@@ -26,4 +26,19 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run lint
       - run: npm run types
-      - run: npm test
+      # La sortie des tests est gardée : en cas d'échec, les tests qui échouent
+      # deviennent des annotations, lisibles sur la page du run sans compte
+      # GitHub (le journal complet, lui, demande d'être connecté).
+      - run: npm test 2>&1 | tee test.log
+        shell: bash
+      - if: failure()
+        shell: bash
+        run: |
+          [ -f test.log ] || exit 0
+          grep -n -B2 -A30 -E '^\s*not ok' test.log | head -200 > echecs.txt || true
+          python3 - <<'PY'
+          t = open('echecs.txt', encoding='utf-8', errors='replace').read() or 'aucun « not ok » trouvé'
+          for i in range(0, len(t), 3500):
+              m = t[i:i + 3500].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              print('::error title=npm test::' + m)
+          PY
