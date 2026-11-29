@@ -457,7 +457,12 @@ const Expl = (() => {
     const offerte = f.laisse.filter(x => x.t !== 'p' && !(f.capture && V(f.capture.t) >= V(x.t)))
       .sort((a, b) => V(b.t) - V(a.t))[0];
     if (offerte) {
-      const cible = f.menaces.filter(x => x.t !== 'k').sort((a, b) => V(b.t) - V(a.t))[0];
+      /* la pièce menacée ne « coûte » que si une autre pièce peut prendre :
+         si elle seule le peut (…Tc1 contre la dame d1), elle échappe à la menace en prenant */
+      const b2 = plateau(f.fen2);
+      const preneurs = b2 ? b2.moves({ verbose: true }).filter(m => m.to === offerte.sq && m.captured).map(m => m.from) : [];
+      const cible = f.menaces.filter(x => x.t !== 'k' && preneurs.some(sq => sq !== x.sq))
+        .sort((a, b) => V(b.t) - V(a.t))[0];
       if (f.echec || (cible && V(cible.t) >= V(offerte.t))) {
         phrases.push(tx('{0} peut être {1}, mais ', [maj(PM(offerte.t, offerte.sq)), accord(offerte.t, 'pris')])
           + (cible && V(cible.t) >= V(offerte.t)
@@ -1332,13 +1337,18 @@ const Expl = (() => {
      au moins 2 points de matériel (y compris une pièce qui n'est défendue
      que par une reprise avec promotion) et la position reste bonne. Accepté
      si la meilleure réponse prend la pièce ; refusé sinon, pourvu qu'au
-     moins une prise légale ne soit pas punie tout de suite par un mat en un
-     ou une prise équivalente (hors promotion). Comme Chesskit, on ne compte
-     pas un coup quand un autre coup gagnait déjà à coup sûr (dejaGagne), ni
-     quand un autre coup valait mieux d'un point (altOk : les évals viennent
-     de deux recherches, un écart plus petit n'est que du bruit). Comme
-     WintrChess, une promotion n'est jamais brillante (la dame qu'on laisse
-     prendre ne coûtait qu'un pion). */
+     moins une prise légale ne rende pas aussitôt autant de matériel (hors
+     promotion). Une pièce qu'on ne peut pas prendre sans être mat compte,
+     comme sur chess.com : c'est le sacrifice brillant par excellence (la
+     tour offerte en c1, …Dé2# si la dame la prend). Comme Chesskit, on ne
+     compte pas un coup quand un autre coup gagnait déjà à coup sûr
+     (dejaGagne), ni quand un autre coup valait mieux d'un point (altOk :
+     les évals viennent de deux recherches, un écart plus petit n'est que du
+     bruit) ; mais quand le sacrifice mate, un autre mat ne l'empêche pas,
+     sauf s'il est plus rapide (chess.com, et WintrChess, qui n'écarte que
+     les autres coups gagnants sans mat). Comme WintrChess, une promotion
+     n'est jamais brillante (la dame qu'on laisse prendre ne coûtait qu'un
+     pion). */
   function dejaGagne(cp) {
     if (cp >= 9000) return true;
     if (cp <= -9000) return false;
@@ -1347,7 +1357,14 @@ const Expl = (() => {
   }
   /* `alt` : l'éval du meilleur autre coup ; `apres` : celle du coup joué,
      toutes deux du point de vue de celui qui joue. */
-  const altOk = (alt, apres) => Number.isFinite(alt) && !dejaGagne(alt) && alt <= apres + 100;
+  const altOk = (alt, apres) => {
+    if (!Number.isFinite(alt)) return false;
+    /* Deux mats, codés 10000 − n : le coup joué doit mater au moins aussi
+       vite. `alt` compte depuis la position d'avant le coup, `apres` depuis
+       celle d'après, qui a un coup de moins à jouer : d'où l'inégalité stricte. */
+    if (alt >= 9000 && apres >= 9000) return alt < apres;
+    return !dejaGagne(alt) && alt <= apres + 100;
+  };
 
   function sacrifice(fen, uci, evalAvant, evalApres, perte, nbLegaux, reponse) {
     if (perte > 20 || nbLegaux < 2) return null;
@@ -1385,7 +1402,6 @@ const Expl = (() => {
         const b3 = plateau(f.fen2);
         if (!b3 || !b3.move(pr)) return false;
         for (const m of b3.moves({ verbose: true })) {
-          if (m.san.includes('#')) return true;
           if (!m.captured || m.promotion || V(m.captured) < seuil) continue;
           b3.move(m);
           const net = V(m.captured) - see(b3.fen(), m.to, adv);
@@ -1395,6 +1411,15 @@ const Expl = (() => {
         return false;
       };
       if (prises.every(punie)) return null;
+      /* chaque prise permet un mat en un : le bilan le montre */
+      const matApres = (pr) => {
+        const b3 = plateau(f.fen2);
+        if (!b3 || !b3.move(pr)) return null;
+        const m = b3.moves({ verbose: true }).find(z => z.san.includes('#'));
+        return m ? { prise: pr.san, fen: b3.fen(), mat: m.san } : null;
+      };
+      const mats = prises.map(matApres);
+      if (mats.every(Boolean)) return { t: x.t, sq: x.sq, gain: x.gain - pris, f, promo: !!x.promo, refuse: true, mat: mats[0] };
     }
     return { t: x.t, sq: x.sq, gain: x.gain - pris, f, promo: !!x.promo, refuse: !accepte };
   }
@@ -1716,7 +1741,7 @@ const Expl = (() => {
   return {
     NOMS, nom, nomDe, PTS, V, autre, camp, plateau, jouer, uciDe, pc, terme, liste, mvTxt, sanDe, maj, accord, G, nb, npts,
     see, enPriseX, forces, analyserCoup, phraseCoup, evalMots, evalChiffre, materiel,
-    diagnostic, dejaGagne, sacrifice, reflexe, dangers, PERD, PIECE, numero, pts,
+    diagnostic, dejaGagne, altOk, sacrifice, reflexe, dangers, PERD, PIECE, numero, pts,
     REGLE_SUITE, VERSION_SUITES, etendreSuite, lireSuite, menaceDeMat, defenseurDetourne,
     modele, resume, candidatsBrillants, brillantsDe, CLASSES, ORDRE_CLASSES, LECONS, LEXIQUE, lexique,
   };

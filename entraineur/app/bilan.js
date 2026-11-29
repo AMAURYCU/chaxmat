@@ -918,6 +918,13 @@ function blocBonCoup(i) {
           Expl.G(s.t, 'Et ne pas le prendre ne valait pas mieux pour toi.',
             'Et ne pas la prendre ne valait pas mieux pour toi.'))
         : tx('C’est un {0} : la suite rapporte plus que la pièce donnée.', [sac]));
+    } else if (s.refuse && s.mat) {
+      const pr = Expl.mvTxt(s.f.fen2, s.mat.prise, 'bad'), mat = Expl.mvTxt(s.mat.fen, s.mat.mat, 'good');
+      html = T(
+        Expl.G(s.t, '{0} est offert : si l’adversaire le prend ({1}), c’est mat en un : {2}. C’est un {3} qui marche, même refusé.',
+          '{0} est offerte : si l’adversaire la prend ({1}), c’est mat en un : {2}. C’est un {3} qui marche, même refusé.', [qui, pr, mat, sac]),
+        Expl.G(s.t, '{0} est offert : si tu le prends ({1}), c’est mat en un : {2}. C’est un {3} qui marche, même refusé.',
+          '{0} est offerte : si tu la prends ({1}), c’est mat en un : {2}. C’est un {3} qui marche, même refusé.', [qui, pr, mat, sac]));
     } else if (s.refuse) {
       html = T(
         Expl.G(s.t, '{0} est offert : l’adversaire peut le prendre, mais ce serait pire pour lui. C’est un {1} qui marche, même refusé.',
@@ -1456,7 +1463,7 @@ async function analyserPourBilan(auto) {
    la partie sur ce coup. Les coups brillants de chaque partie sont cherchés
    une fois, au premier dépliage, puis gardés avec la partie.
    ========================================================================== */
-const VERSION_BRILL = 2;
+const VERSION_BRILL = 3;
 const brillantsEnCache = (p) => {
   const m = p.moteur;
   return m && m.evals && m.brillV === VERSION_BRILL && m.brillN === m.evals.length ? m.brill : null;

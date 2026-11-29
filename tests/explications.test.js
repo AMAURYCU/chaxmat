@@ -417,6 +417,23 @@ test('coups brillants', () => {
   assert.ok(bD.move({ from: 'd8', to: 'e7' }), 'Qe7 légal');
   assert.strictEqual(Expl.sacrifice(fenD, 'd4e5', 200, 200, 0, legauxD, 'd8e7'), null);
 
+  /* d bis) pièce qu'on ne peut pas prendre sans être mat : un sacrifice, comme
+     sur chess.com (…Tc1 ; si Dxc1, …Dé2#), même refusé */
+  const fenM = '1kr4r/p4p1p/4p2p/Pb1pP3/1b1p4/1P1q4/1R1N1PPP/3QKN1R b K - 7 21';
+  const sM = Expl.sacrifice(fenM, 'c8c1', 9995, 9996, 0, new Chess(fenM).moves().length, 'f1g3');
+  assert.ok(sM, 'la tour offerte en c1 est un sacrifice');
+  assert.strictEqual(sM.t, 'r');
+  assert.strictEqual(sM.sq, 'c1');
+  assert.strictEqual(sM.refuse, true);
+  /* altOk : un autre mat n'empêche pas le brillant s'il n'est pas plus rapide
+     (alt compte depuis la position d'avant, apres depuis celle d'après) */
+  assert.strictEqual(Expl.altOk(9994, 9996), true, 'autre mat plus long');
+  assert.strictEqual(Expl.altOk(9995, 9996), true, 'autre mat aussi rapide');
+  assert.strictEqual(Expl.altOk(9996, 9996), false, 'autre mat plus rapide');
+  assert.strictEqual(Expl.altOk(9999, 9999), false, 'mat en un disponible');
+  assert.strictEqual(Expl.altOk(1500, 9996), false, 'autre coup déjà gagnant sans mat');
+  assert.strictEqual(Expl.altOk(300, 400), true);
+
   /* e) modele : brillant avec alt raisonnable, pas avec alt déjà gagné ni sans alt */
   const sans = ['e4', 'e5', 'Bc4', 'Nc6', 'Bxf7+', 'Kxf7'];
   const evals = [20, 20, 20, 20, 400, 400, 400];
