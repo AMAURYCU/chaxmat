@@ -92,7 +92,7 @@ const Sync = {
   async ecrireVersion(texte, shaParent) {
     const corps = {
       message: tx('Synchro depuis le {0} · {1}', [this.appareil(), new Date().toLocaleString(I18N.locale)]),
-      content: Sync.b64(texte),
+      content: await Sync.b64(texte),
     };
     if (shaParent) corps.sha = shaParent;
     const r = await this.api('/contents/' + this.FICHIER, { methode: 'PUT', corps });
@@ -113,11 +113,35 @@ const Sync = {
     return d;
   },
   texte(doc) { return JSON.stringify(doc, null, 1) + '\n'; },
+  /** Le texte envoyé à GitHub : `doc` sans les réglages propres à l'appareil,
+      écartés un instant (le tout est synchrone, rien ne s'intercale), quel
+      que soit le document. Une fusion envoyait sinon le jeton GitHub, que
+      remplacer() avait remis dans les réglages du document fusionné. */
+  texteSans(doc) {
+    const reg = (doc && doc.reglages) || {}, ote = {};
+    for (const k of this.LOCAUX) if (k in reg) { ote[k] = reg[k]; delete reg[k]; }
+    try { return this.texte(doc); } finally { Object.assign(reg, ote); }
+  },
+  /** Le texte de docLocal(), sans en faire d'abord une copie : deux fois moins
+      de temps bloqué sur un téléphone pour 5 Mo de données. */
+  texteLocal() { return this.texteSans(S.d); },
+  /** Base64 du texte en UTF-8. FileReader fait l'essentiel hors du fil de la
+      page (un blocage de 0,1 s au lieu de 0,26 s sur 5 Mo) ; à défaut, le calcul
+      en JavaScript. */
   b64(texte) {
-    const o = new TextEncoder().encode(texte);
-    let s = '';
-    for (let i = 0; i < o.length; i += 0x8000) s += String.fromCharCode.apply(null, o.subarray(i, i + 0x8000));
-    return btoa(s);
+    const direct = () => {
+      const o = new TextEncoder().encode(texte);
+      let s = '';
+      for (let i = 0; i < o.length; i += 0x8000) s += String.fromCharCode.apply(null, o.subarray(i, i + 0x8000));
+      return btoa(s);
+    };
+    if (typeof FileReader === 'undefined' || typeof Blob === 'undefined') return Promise.resolve(direct());
+    return new Promise((ok) => {
+      const r = new FileReader();
+      r.onload = () => { const u = String(r.result); ok(u.slice(u.indexOf(',') + 1)); };
+      r.onerror = () => ok(direct());
+      r.readAsDataURL(new Blob([texte], { type: 'application/octet-stream' }));
+    });
   },
   /** sha d'un contenu, calculé comme Git le fait : on sait sans rien télécharger si GitHub a la même version. */
   async shaGit(texte) {
@@ -165,10 +189,11 @@ const Sync = {
     try {
       for (let essai = 0; essai < 4; essai++) {
         const distant = await this.shaDistant();
-        const local = this.docLocal();
-        let texte = this.texte(local);
+        let texte = this.texteLocal();
         if (distant && distant === await this.shaGit(texte)) { this.noterBase(distant); return this.afficher('ok'); }
         if (distant && distant !== c.base) {
+          /* la copie des données locales, seulement pour une fusion */
+          const local = JSON.parse(texte);
           /* L'autre appareil a écrit depuis notre dernière synchro : fusion. */
           const docDistant = await this.lireVersion(distant);
           let docBase = {};
@@ -178,7 +203,7 @@ const Sync = {
              (pseudo, niveau…), la version de GitHub l'emporte. */
           const fusion = Fusion.fusionner(docBase, local, docDistant, [], c.base ? 'local' : 'distant');
           this.appliquer(fusion, local);
-          texte = this.texte(fusion);
+          texte = this.texteSans(fusion);
           if (await this.shaGit(texte) === distant) { this.noterBase(distant); return this.afficher('ok'); }
         }
         const nouveau = await this.ecrireVersion(texte, distant);
