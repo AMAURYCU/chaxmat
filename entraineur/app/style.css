@@ -52,7 +52,9 @@ main{max-width:1180px;margin:0 auto;padding:26px 22px 90px}
 /* Sur téléphone (< 700 px), l'en-tête reste compact en haut (logo, synchro,
    langue, son) et les six onglets passent en barre fixe en bas, à portée de
    pouce. Quand un champ de saisie a le focus (clavier virtuel ouvert), la
-   barre s'efface puis revient dès que le focus quitte le champ. */
+   barre s'efface puis revient dès que le focus quitte le champ. Les règles
+   visent nav[role="tablist"] : le sommaire d'une leçon est aussi un <nav>,
+   et ne doit pas devenir une seconde barre fixe. */
 @media (max-width:699px){
   :root{--nav-h:58px}
   header{position:static}
@@ -60,30 +62,30 @@ main{max-width:1180px;margin:0 auto;padding:26px 22px 90px}
   .bar{padding:8px 12px;gap:6px}
   .logo{font-size:1rem}
   main{padding-bottom:calc(var(--nav-h) + 24px + env(safe-area-inset-bottom))}
-  nav{position:fixed;left:0;right:0;bottom:0;z-index:40;margin-left:0;width:100%;
+  nav[role="tablist"]{position:fixed;left:0;right:0;bottom:0;z-index:40;margin-left:0;width:100%;
     display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;
     background:var(--surface);border-top:1px solid var(--line);
     box-shadow:0 -4px 16px -10px rgba(0,0,0,.32);
     padding-bottom:env(safe-area-inset-bottom)}
-  nav button{position:relative;display:flex;flex-direction:column;align-items:center;
+  nav[role="tablist"] button{position:relative;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:3px;min-width:0;min-height:var(--nav-h);padding:6px 2px 5px;
     border:0;border-top:2px solid transparent;border-radius:0;background:none;
     color:var(--ink-2);touch-action:manipulation;user-select:none}
-  nav button:focus-visible{outline-offset:-2px}
-  nav button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent-2);
+  nav[role="tablist"] button:focus-visible{outline-offset:-2px}
+  nav[role="tablist"] button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent-2);
     border:0;border-top:2px solid var(--accent);font-weight:700}
-  nav button .long{display:none}
-  nav button .ic{display:block;width:22px;height:22px;flex:0 0 auto}
-  nav button .court{display:block;font-size:10px;line-height:1.4;letter-spacing:0;
+  nav[role="tablist"] button .long{display:none}
+  nav[role="tablist"] button .ic{display:block;width:22px;height:22px;flex:0 0 auto}
+  nav[role="tablist"] button .court{display:block;font-size:10px;line-height:1.4;letter-spacing:0;
     max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  nav button .pastille{position:absolute;top:4px;left:calc(50% + 4px);margin:0;
+  nav[role="tablist"] button .pastille{position:absolute;top:4px;left:calc(50% + 4px);margin:0;
     min-width:15px;height:15px;padding:0 3.5px;border-radius:8px;font-size:9.5px;
     line-height:15px;box-shadow:0 0 0 1.5px var(--surface)}
-  nav button[aria-selected="true"] .pastille{box-shadow:0 0 0 1.5px var(--accent-soft)}
-  body:has(input:not([type="checkbox" i]):not([type="radio" i]):not([type="range" i]):not([type="file" i]):not([type="button" i]):not([type="submit" i]):not([type="reset" i]):focus,textarea:focus,[contenteditable]:focus) nav{display:none}
+  nav[role="tablist"] button[aria-selected="true"] .pastille{box-shadow:0 0 0 1.5px var(--accent-soft)}
+  body:has(input:not([type="checkbox" i]):not([type="radio" i]):not([type="range" i]):not([type="file" i]):not([type="button" i]):not([type="submit" i]):not([type="reset" i]):focus,textarea:focus,[contenteditable]:focus) nav[role="tablist"]{display:none}
 }
 @media (max-width:699px) and (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]) nav{box-shadow:0 -4px 18px -8px rgba(0,0,0,.7)}
+  :root:not([data-theme="light"]) nav[role="tablist"]{box-shadow:0 -4px 18px -8px rgba(0,0,0,.7)}
 }
 .panneau{display:none}
 .panneau.actif{display:block}
