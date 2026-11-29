@@ -49,7 +49,12 @@ Tout tourne sur ta machine : il n'y a ni compte, ni serveur distant, ni publicit
   pièces…), à partir de positions connues déformées au hasard en gardant l'idée du thème
   et le résultat, à gagner ou à annuler contre Stockfish à pleine force, sans connexion.
   Un coup qui laisse filer le gain ou la nulle est signalé tout de suite, avec un niveau
-  par thème.
+  par thème. Chaque thème a sa leçon (cinq leçons de finales, vérifiées aux tables de
+  finales et à Stockfish), avec échiquiers animés et quiz.
+- **Leçon de tactique** : comment chercher à chaque coup, pièces en prise, fourchette,
+  clouage, enfilade, attaque à la découverte et mats qui reviennent, avec des exemples
+  tirés de vraies parties de débutants, des quiz, et les positions de tes propres
+  parties pour chaque motif.
 - **Progression** jour par jour, filtrable par cadence (blitz, rapide…) et par site, avec
   une courbe Elo par cadence et par site.
 - **Ma séance du jour** : une quinzaine d'exercices choisis parmi tes erreurs
@@ -136,9 +141,11 @@ Le texte de référence est le français. Chaque phrase affichée passe par
    `{1}`… sont des valeurs à placer où la langue le veut.
 2. Ajoute `<script src="i18n/xx.js"></script>` dans `entraineur/app/index.html`, juste
    après `en.js`. La langue apparaît alors dans le menu.
-3. Pour les leçons, copie `lecons.en.js` en `lecons.xx.js`, renomme
-   `window.LECONS_EN` en `window.LECONS_XX`, traduis les textes, et ajoute le script
-   après `lecons.en.js`. Sans ce fichier, les leçons s'affichent en anglais.
+3. Pour les leçons, copie `lecons.en.js`, `lecons-finales.en.js` et
+   `lecons-tactiques.en.js` en `….xx.js`, renomme `window.LECONS_EN` (et
+   `LECONS_FINALES_EN`, `LECONS_TACTIQUES_EN`) en `…_XX`, traduis seulement les textes,
+   et ajoute les trois noms de fichiers à la liste en tête de
+   `entraineur/app/lecons-langue.js`. Sans ces fichiers, les leçons s'affichent en anglais.
 4. Pour l'appli Android, ajoute `android/source/res/values-xx/strings.xml`.
 
 Une phrase oubliée s'affiche en anglais, puis en français : une traduction incomplète
@@ -216,7 +223,8 @@ et ne peuvent pas devenir du code qui lirait tes jetons.
 entraineur/
   app/            l'application web (HTML, CSS, JavaScript, Stockfish en WebAssembly)
     i18n/         les traductions de l'interface (i18n.js, en.js)
-    lecons.js     les leçons en français ; lecons.en.js en anglais
+    lecons.js     les leçons en français ; lecons.en.js en anglais (de même pour
+                  lecons-finales et lecons-tactiques)
     tactique.js   pièces en prise et échanges ; moteur.js : Stockfish ; fusion.js :
                   la fusion de la synchronisation (testables sous Node)
   types/          la forme des données (donnees.json), pour la vérification des types

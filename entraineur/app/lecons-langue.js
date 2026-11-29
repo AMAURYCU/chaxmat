@@ -9,14 +9,16 @@
    langues), et avant ouvertures.js. */
 'use strict';
 (function () {
-  /* Fichiers traduits en anglais disponibles sur le disque ; les familles
-     absentes de cette liste chargent leur fichier français quelle que soit
-     la langue de l'interface. */
-  const ANGLAIS = new Set(['lecons.en.js']);
+  /* Fichiers traduits disponibles sur le disque (base.xx.js). Une famille
+     sans fichier dans la langue de l'interface charge son anglais s'il
+     existe, sinon son fichier français. Une nouvelle langue ajoute ici ses
+     fichiers (et leurs globales window.LECONS_XX…, lues par leconsDeFamille). */
+  const TRADUITS = new Set(['lecons.en.js', 'lecons-finales.en.js', 'lecons-tactiques.en.js']);
   const FAMILLES = ['lecons', 'lecons-finales', 'lecons-tactiques'];
   for (const base of FAMILLES) {
-    const en = base + '.en.js';
-    const fichier = I18N.langue !== 'fr' && ANGLAIS.has(en) ? en : base + '.js';
+    const propre = base + '.' + I18N.langue + '.js', en = base + '.en.js';
+    const fichier = I18N.langue === 'fr' ? base + '.js'
+      : TRADUITS.has(propre) ? propre : TRADUITS.has(en) ? en : base + '.js';
     document.write('<script src="' + fichier + '"></scr' + 'ipt>');
   }
 })();

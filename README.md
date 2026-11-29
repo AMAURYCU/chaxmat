@@ -47,7 +47,11 @@ Everything runs on your computer: no account, no remote server, no ads.
   7 pieces…), drawn from a built-in library of known positions randomly varied while
   keeping the theme's idea and result, to win or to hold against Stockfish at full
   strength, completely offline. A move that throws away the win or the draw is flagged
-  at once, with a level per theme.
+  at once, with a level per theme. Every theme has its lesson (five endgame lessons,
+  checked against tablebases and Stockfish), with animated boards and quizzes.
+- **Tactics lesson**: how to search on every move, hanging pieces, forks, pins,
+  skewers, discovered attacks and recurring mates, with examples from real games at
+  beginner level, quizzes, and the positions from your own games for each motif.
 - **Progress** day by day, filtered by time control (blitz, rapid…) and by site, with one
   Elo curve per time control and site.
 - **Today's session**: about fifteen exercises picked from your opening mistakes and your
@@ -131,9 +135,10 @@ The reference text is French. Every displayed sentence goes through
    to place wherever the language needs them.
 2. Add `<script src="i18n/xx.js"></script>` to `entraineur/app/index.html`, right after
    `en.js`. The language then shows up in the menu.
-3. For the lessons, copy `lecons.en.js` to `lecons.xx.js`, rename `window.LECONS_EN` to
-   `window.LECONS_XX`, translate the texts, and add the script after `lecons.en.js`.
-   Without that file, lessons are shown in English.
+3. For the lessons, copy `lecons.en.js`, `lecons-finales.en.js` and `lecons-tactiques.en.js`
+   to `….xx.js`, rename `window.LECONS_EN` (and `LECONS_FINALES_EN`, `LECONS_TACTIQUES_EN`)
+   to `…_XX`, translate the texts only, and add the three file names to the list at the
+   top of `entraineur/app/lecons-langue.js`. Without those files, lessons are shown in English.
 4. For the Android app, add `android/source/res/values-xx/strings.xml`.
 
 A missing sentence is shown in English, then in French: an incomplete translation is
@@ -222,7 +227,8 @@ would read your tokens.
 entraineur/
   app/            the web app (HTML, CSS, JavaScript, Stockfish in WebAssembly)
     i18n/         interface translations (i18n.js, en.js)
-    lecons.js     lessons in French; lecons.en.js in English
+    lecons.js     lessons in French; lecons.en.js in English (same for lecons-finales
+                  and lecons-tactiques)
     tactique.js   hanging pieces and exchanges; moteur.js: Stockfish; fusion.js: the
                   sync merge (testable under Node)
   types/          the shape of the data (donnees.json), for type checking

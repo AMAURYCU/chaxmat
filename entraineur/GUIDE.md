@@ -141,9 +141,22 @@ Elle reste fixée jusqu'au lendemain, pour reprendre là où tu t'es arrêté. L
 l'onglet indique ce qu'il reste à faire ; une fois finie, des boutons proposent la suite
 (répertoire, quiz).
 
-Cinq blocs en dessous : tes erreurs d'ouverture, tes gaffes en jeu, tes répertoires,
-les quiz d'ouverture, et les mats et finales. Les gaffes sont classées par utilité : les
-plus récentes, les plus chères et les fautes que tu refais souvent passent d'abord.
+Six blocs en dessous : tes erreurs d'ouverture, tes gaffes en jeu, tes répertoires,
+les quiz des leçons, les mats et finales, et les tactiques. Les gaffes sont classées par
+utilité : les plus récentes, les plus chères et les fautes que tu refais souvent passent
+d'abord.
+
+**Les leçons de finales et de tactique.** Cinq leçons de finales (mats de base, finales
+de pions, finales de tours, autres finales, finales avancées) ont une section par thème
+de « Mats et finales » : le bouton « Leçon » d'un thème ouvre la sienne. La leçon de
+tactique (comment chercher, pièces en prise, fourchette, clouage, enfilade, attaque à
+la découverte, mats) prend ses exemples dans de vraies parties de débutants, et chaque
+motif finit par les positions du même genre trouvées dans tes parties. Chaque séquence a
+son quiz, rangé avec les autres dans « Quiz des leçons » ; dans les finales, quand un
+autre coup garde le même résultat, il est accepté, et la leçon continue avec le sien.
+En tactique, seul le coup de la leçon compte : la pièce gagnée, on la prend tout de suite.
+Chaque position et chaque coup ont été vérifiés aux tables de finales (jusqu'à 4 pièces)
+et à Stockfish.
 
 L'entraînement sur un répertoire avance ligne par ligne. À chaque position, il faut
 retrouver tes coups ; l'adversaire joue ses réponses préparées. Le menu « Réviser »
