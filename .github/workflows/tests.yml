@@ -8,7 +8,10 @@ permissions:
   contents: read
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 et non ubuntu-latest : passé à Ubuntu 26.04 à l'automne
+    # 2026, il fait échouer `playwright install --with-deps` de Playwright
+    # 1.56, qui ne connaît pas cette version. Changer les deux ensemble.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
