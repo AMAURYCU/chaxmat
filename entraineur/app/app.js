@@ -30,6 +30,8 @@ const REGLAGES = Object.freeze({
   NOEUDS_IMPORT: 120000,          // analyse Stockfish de chaque partie importée (défaut de #profondeur)
   NOEUDS_AFFINAGE: 800000,        // relecture des seules positions de gaffe (mats longs)
   DELAI_SAUVEGARDE_MS: 350,       // on regroupe les écritures rapprochées
+  DELAI_SAUVEGARDE_SERIE_MS: 2500, // pendant une série d'exercices (voir sauver)
+  SAUVEGARDE_SERIE_MAX_MS: 15000, // … sans jamais attendre plus que ça
   NOUVEL_ESSAI_MS: 10000,         // serveur injoignable : nouvel essai
   PAUSE_NOUVEAU_DEPART_J: 60,     // au-delà, la référence de départ repart de la reprise
   FENETRE_REFERENCE_J: 30,        // la référence de départ : tes 30 premiers jours
@@ -165,7 +167,7 @@ async function charger() {
    enregistré entre-temps, le serveur refuse (409) au lieu d'écraser, et la
    page demande d'être rechargée. Un échec réseau est réessayé toutes les
    10 s, avec un bandeau tant que ce n'est pas passé. */
-const SAUVE = { rev: null, bloque: null, sale: false, enCours: false, relance: false, essai: null, dernier: null };
+const SAUVE = { rev: null, bloque: null, sale: false, enCours: false, relance: false, essai: null, dernier: null, depuis: 0 };
 let tSave = null;
 /* Empreinte d'un texte (deux FNV-1a de 32 bits et la longueur) : « rien n'a
    changé depuis la dernière écriture » sans garder en mémoire une seconde
@@ -185,9 +187,18 @@ function empreinteTexte(t) {
 const auRepos = (f) => (typeof requestIdleCallback === 'function'
   ? requestIdleCallback(() => f(), { timeout: 2000 }) : setTimeout(f, 0));
 function sauver() {
+  const t = Date.now();
+  if (!SAUVE.sale || !SAUVE.depuis) SAUVE.depuis = t;
   SAUVE.sale = true;
   clearTimeout(tSave);
-  tSave = setTimeout(() => auRepos(ecrireDonnees), REGLAGES.DELAI_SAUVEGARDE_MS);
+  /* Pendant une série d'exercices, on enregistre pendant que tu réfléchis,
+     pas pendant le passage à la position suivante (l'écriture de 5 Mo fige
+     la page près d'une demi-seconde sur un téléphone) ; des exercices
+     rapprochés partagent une écriture, sans jamais attendre plus de 15 s.
+     Passer en arrière-plan ou fermer enregistre aussitôt (visibilitychange). */
+  const enSerie = !!S.drill && t - SAUVE.depuis < REGLAGES.SAUVEGARDE_SERIE_MAX_MS;
+  tSave = setTimeout(() => auRepos(ecrireDonnees),
+    enSerie ? REGLAGES.DELAI_SAUVEGARDE_SERIE_MS : REGLAGES.DELAI_SAUVEGARDE_MS);
 }
 async function ecrireDonnees() {
   clearTimeout(tSave); tSave = null;
@@ -1624,13 +1635,21 @@ function niveauEcart(perte) {
 
 /* Le coup joué était-il en fait le choix du moteur ? Alors ce n'est pas un
    écart à corriger, c'est le livre qui est en retard. */
+/* Gardé en mémoire : la même réponse pour les mêmes fen, coup du moteur et
+   coup joué, et ecartsGroupes() la redemandait à chaque ouverture d'onglet. */
+const _mieuxQueLivre = new Map();
 function meilleurQueLeLivre(p, e, d) {
   if (!d || !d.best) return false;
+  const cle = e.fen + '|' + d.best + '|' + e.joue;
+  if (_mieuxQueLivre.has(cle)) return _mieuxQueLivre.get(cle);
+  let r = false;
   try {
     const b = new Chess(e.fen);
     const m = b.move({ from: d.best.slice(0, 2), to: d.best.slice(2, 4), promotion: d.best[4] || 'q' });
-    return !!m && m.san === e.joue;
-  } catch (err) { return false; }
+    r = !!m && m.san === e.joue;
+  } catch (err) { r = false; }
+  _mieuxQueLivre.set(cle, r);
+  return r;
 }
 
 /* Deux clics pour supprimer, sans confirm() qui bloque la page. */
@@ -2051,11 +2070,39 @@ function exosDe(type) {
 }
 
 /* Motifs tactiques du bon coup d'une gaffe (Bot.motifsDuCoup + catégories de
-   mat raté), mis en cache par id d'exo en mémoire : il peut y en avoir 800. */
+   mat raté), mis en cache par id d'exo : il peut y en avoir 800, à quelques
+   millisecondes chacun (quatre secondes sur un téléphone). Le cache est gardé
+   d'un lancement à l'autre dans le stockage du navigateur (ce ne sont pas tes
+   données : rien n'est synchronisé ; pas en mode fichier, où ce stockage
+   garde déjà toutes les données et ne doit pas se remplir), et les motifs
+   manquants se calculent en tâche de fond (preparerMotifs). */
+const CLE_MOTIFS = 'chaxmat.motifsExos', VERSION_MOTIFS = 1;
 const _motifsExoCache = new Map();
+const cleMotifs = (ex) => empreinteTexte(ex.fen + '|' + ex.solution + '|' + (ex.categorie || '') + '|' + (ex.evalAvant || ''));
+try {
+  const o = DEGRADE ? null : JSON.parse(localStorage.getItem(CLE_MOTIFS) || 'null');
+  if (o && o.v === VERSION_MOTIFS && o.m) for (const [id, [cle, motifs]] of Object.entries(o.m)) _motifsExoCache.set(id, { cle, motifs });
+} catch (e) { /* stockage indisponible ou illisible : on recalcule */ }
+let _motifsAGarder = null;
+function garderMotifs() {
+  if (DEGRADE || _motifsAGarder) return;
+  _motifsAGarder = setTimeout(() => {
+    _motifsAGarder = null;
+    const m = {};
+    for (const ex of Object.values(S.d.exos || {})) {
+      const c = ex.id && _motifsExoCache.get(ex.id);
+      if (c) m[ex.id] = [c.cle, c.motifs];
+    }
+    try { localStorage.setItem(CLE_MOTIFS, JSON.stringify({ v: VERSION_MOTIFS, m })); } catch (e) { /* plein ou interdit : on recalculera */ }
+  }, 2000);
+}
+const motifsConnus = (ex) => {
+  const c = ex.id && _motifsExoCache.get(ex.id);
+  return !!c && c.cle === cleMotifs(ex);
+};
 function motifsDeExo(ex) {
   if (!ex || !ex.fen || !ex.solution) return [];
-  const cle = ex.fen + '|' + ex.solution + '|' + (ex.categorie || '') + '|' + (ex.evalAvant || '');
+  const cle = cleMotifs(ex);
   const id = ex.id || cle;
   const c = _motifsExoCache.get(id);
   if (c && c.cle === cle) return c.motifs;
@@ -2071,8 +2118,28 @@ function motifsDeExo(ex) {
     motifs.push('mat');
   }
   _motifsExoCache.set(id, { cle, motifs });
+  garderMotifs();
   return motifs;
 }
+/* Les gaffes dont on ne connaît pas encore les motifs, calculées par tranches
+   de 20 ms pour ne jamais figer la page ; `fini` est appelé une fois tout prêt
+   (aussitôt si rien ne manque). Un seul calcul à la fois. */
+let _motifsEnCours = null;
+function preparerMotifs(fini) {
+  if (_motifsEnCours) { if (fini) _motifsEnCours.push(fini); return; }
+  const reste = Object.values(S.d.exos || {}).filter(x => x.type === 'gaffe' && x.solution && !motifsConnus(x));
+  if (!reste.length) { if (fini) fini(); return; }
+  _motifsEnCours = fini ? [fini] : [];
+  const tranche = () => {
+    const t0 = performance.now();
+    while (reste.length && performance.now() - t0 < 20) motifsDeExo(reste.pop());
+    if (reste.length) { setTimeout(tranche, 0); return; }
+    const appels = _motifsEnCours; _motifsEnCours = null;
+    for (const f of appels) f();
+  };
+  setTimeout(tranche, 0);
+}
+const motifsPrets = (liste) => liste.every(motifsConnus);
 function exosDuMotif(motif, base) {
   if (!motif) return [];
   const liste = base || exosDe('gaffe');
@@ -2860,10 +2927,18 @@ function rendreTactiques() {
   bloc.hidden = !lignes.length;
   if (!lignes.length) return;
   const gaffes = exosDe('gaffe');
+  /* Motifs pas encore tous connus : s'il en manque peu (après un import), on
+     les calcule tout de suite ; sinon (premier lancement d'une nouvelle
+     version), on affiche sans les compter et on redessine quand le calcul
+     de fond a fini. */
+  const manquants = gaffes.filter(x => !motifsConnus(x));
+  if (manquants.length <= 30) manquants.forEach(motifsDeExo);
+  const prets = manquants.length <= 30 || motifsPrets(gaffes);
+  if (!prets) preparerMotifs(() => { if (!$('#ent-accueil').hidden) rendreTactiques(); });
   const botMotifs = new Set(typeof Bot !== 'undefined' && Array.isArray(Bot.THEMES) ? Bot.THEMES.map(t => t.id) : []);
   for (const { l, s } of lignes) {
     const qs = quizDeSection(l, s);
-    const exos = exosDuMotif(s.motif, gaffes);
+    const exos = prets ? exosDuMotif(s.motif, gaffes) : [];
     const peutJouer = botMotifs.has(s.motif) && typeof jouerMotif === 'function';
     z.append(el('div', { class: 'exo-item rep-ent', 'data-motif': s.motif },
       el('strong', {}, s.titre),
@@ -2977,42 +3052,51 @@ function majBlocsExos() {
     $(btn).disabled = !liste.length;
     $(btnL).disabled = !liste.length;
     const z = $(zone); z.innerHTML = '';
-    for (const ex of liste.slice(0, 40)) {
-      let uciJoue = null, sanBon = null;
-      try { const bb = new Chess(ex.fen); const m = bb.move(ex.joue);
-        if (m) uciJoue = m.from + m.to + (m.promotion || ''); } catch (e) { /* coup illégal dans cette position : on garde la valeur par défaut */ }
-      try { const bb = new Chess(ex.fen); const u = ex.solution;
-        const m = bb.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
-        sanBon = m && m.san; } catch (e) { /* coup illégal dans cette position : on garde la valeur par défaut */ }
-      /* position avant le coup : flèche rouge sur ce qui a été joué, flèche
-         verte sur le bon coup — masquée tant qu'on ne la demande pas, sinon
-         l'exercice est résolu avant d'avoir commencé. */
-      const diag = el('div', { class: 'exo-diag' },
-        miniEchiquier(ex.fen, [[uciJoue, FLECHE_ROUGE], [ex.solution, FLECHE_VERTE]], ex.couleur),
-        el('div', { class: 'exo-corps' },
-          el('div', { class: 'exo-h' },
-            serieDots(ex.serie || 0),
-            el('span', { class: 'tag red' }, `−${((ex.perte || 0) / 100).toFixed(1).replace('.', I18N.dec)}`),
-            el('strong', {}, ex.adversaire),
-            el('span', { class: 'tag' }, tx('coup {0}', [ex.numero])),
-            el('span', { class: 'tag' }, ex.couleur === 'w' ? tx('blancs') : tx('noirs')),
-            el('span', { class: 'quand' }, ex.date || '')),
-          el('p', { style: 'margin:8px 0 0', html: tx('Tu as joué <span class="mv bad">{0}</span>.', [fr(ex.joue)]) }),
-          el('div', { class: 'exo-ctrl' },
-            el('button', { class: 'b', onclick: () => demarrerExos(type, ex) }, tx('Refaire celle-ci')),
-            el('button', { class: 'b g', onclick: (ev) => {
-              const b2 = ev.currentTarget;
-              const montre = b2.dataset.on === '1';
-              b2.dataset.on = montre ? '' : '1';
-              b2.textContent = montre ? tx('Montrer le bon coup') : (sanBon ? fr(sanBon) : '?');
-              diag.querySelector('svg.mini').classList.toggle('cache-verte', montre);
-            } }, tx('Montrer le bon coup')))));
-      diag.querySelector('svg.mini').classList.add('cache-verte');
-      z.append(diag);
-    }
-    if (liste.length > 40) z.append(el('p', { class: 'sous', style: 'margin:10px 0 0' },
-      tx('… et {0} autre(s).', [liste.length - 40])));
+    /* Les 40 mini-échiquiers ne se dessinent qu'à l'ouverture de la liste
+       (bouton « Voir la liste ») : les refaire à chaque passage dans
+       l'Entraînement coûtait le plus gros du temps d'affichage. */
+    if (z.hidden) z.dataset.aRemplir = type;
+    else remplirListeExos(type, z, liste);
   }
+}
+function remplirListeExos(type, z, liste) {
+  delete z.dataset.aRemplir;
+  z.innerHTML = '';
+  for (const ex of liste.slice(0, 40)) {
+    let uciJoue = null, sanBon = null;
+    try { const bb = new Chess(ex.fen); const m = bb.move(ex.joue);
+      if (m) uciJoue = m.from + m.to + (m.promotion || ''); } catch (e) { /* coup illégal dans cette position : on garde la valeur par défaut */ }
+    try { const bb = new Chess(ex.fen); const u = ex.solution;
+      const m = bb.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
+      sanBon = m && m.san; } catch (e) { /* coup illégal dans cette position : on garde la valeur par défaut */ }
+    /* position avant le coup : flèche rouge sur ce qui a été joué, flèche
+       verte sur le bon coup — masquée tant qu'on ne la demande pas, sinon
+       l'exercice est résolu avant d'avoir commencé. */
+    const diag = el('div', { class: 'exo-diag' },
+      miniEchiquier(ex.fen, [[uciJoue, FLECHE_ROUGE], [ex.solution, FLECHE_VERTE]], ex.couleur),
+      el('div', { class: 'exo-corps' },
+        el('div', { class: 'exo-h' },
+          serieDots(ex.serie || 0),
+          el('span', { class: 'tag red' }, `−${((ex.perte || 0) / 100).toFixed(1).replace('.', I18N.dec)}`),
+          el('strong', {}, ex.adversaire),
+          el('span', { class: 'tag' }, tx('coup {0}', [ex.numero])),
+          el('span', { class: 'tag' }, ex.couleur === 'w' ? tx('blancs') : tx('noirs')),
+          el('span', { class: 'quand' }, ex.date || '')),
+        el('p', { style: 'margin:8px 0 0', html: tx('Tu as joué <span class="mv bad">{0}</span>.', [fr(ex.joue)]) }),
+        el('div', { class: 'exo-ctrl' },
+          el('button', { class: 'b', onclick: () => demarrerExos(type, ex) }, tx('Refaire celle-ci')),
+          el('button', { class: 'b g', onclick: (ev) => {
+            const b2 = ev.currentTarget;
+            const montre = b2.dataset.on === '1';
+            b2.dataset.on = montre ? '' : '1';
+            b2.textContent = montre ? tx('Montrer le bon coup') : (sanBon ? fr(sanBon) : '?');
+            diag.querySelector('svg.mini').classList.toggle('cache-verte', montre);
+          } }, tx('Montrer le bon coup')))));
+    diag.querySelector('svg.mini').classList.add('cache-verte');
+    z.append(diag);
+  }
+  if (liste.length > 40) z.append(el('p', { class: 'sous', style: 'margin:10px 0 0' },
+    tx('… et {0} autre(s).', [liste.length - 40])));
 }
 
 /* Arrête proprement l'entraînement en cours : minuteries, contrôleur de quiz,
@@ -3521,6 +3605,7 @@ async function init() {
     $(b).addEventListener('click', () => {
       const zone = $(z);
       zone.hidden = !zone.hidden;
+      if (!zone.hidden && zone.dataset.aRemplir) remplirListeExos(zone.dataset.aRemplir, zone, exosDe(zone.dataset.aRemplir));
       $(b).textContent = zone.hidden ? tx('Voir la liste') : tx('Masquer la liste');
     });
   }
@@ -3575,6 +3660,8 @@ async function init() {
     await Chargement.pendant(aClasser ? tx('classement de {0} gaffes…', [aClasser]) : '', () => {
       collecterExos(); sauver(); majBadges();
     });
+    /* les motifs des gaffes (bloc Tactiques), en tâche de fond */
+    preparerMotifs();
   }, 60);
   /* une nouvelle version sur GitHub ? (maj.js) : après l'ouverture, sans la retarder */
   if (typeof Maj !== 'undefined') setTimeout(() => Maj.auDemarrage().catch(e => console.warn('maj', e)), 1500);
@@ -4692,13 +4779,21 @@ const PERD_PIECE = (x) => x.type !== 'p' && x.gain >= 100;
 const PERD_PION = (x) => x.type === 'p' && x.gain >= 90;
 const typeGaffe = (id) => TYPES_GAFFE.find(t => t.id === id) || TYPES_GAFFE[TYPES_GAFFE.length - 1];
 
+/* Gardé en mémoire : gaffesRetenues() le demandait pour chaque gaffe à
+   chaque ouverture de l'Entraînement. */
+const _matApres = new Map();
 function matApres(fen, uci) {
   if (!uci) return false;
+  const cle = fen + '|' + uci;
+  if (_matApres.has(cle)) return _matApres.get(cle);
+  let r = false;
   try {
     const b = new Chess(fen);
     b.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
-    return b.isCheckmate();
-  } catch (e) { return false; }
+    r = b.isCheckmate();
+  } catch (e) { r = false; }
+  _matApres.set(cle, r);
+  return r;
 }
 
 function classerGaffe(g) {
